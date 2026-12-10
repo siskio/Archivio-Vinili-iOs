@@ -91,6 +91,8 @@ a.ext{color:var(--teal);font-weight:600}
 .ok{color:var(--teal);font-weight:600}.ko{color:var(--red);font-weight:600}
 .chk{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}.chk input{width:22px;min-height:22px}
 </style>
+<script src="firebase.js"></script>
+<script src="firebase-config.js"></script>
 <script src="zxing.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -103,7 +105,7 @@ a.ext{color:var(--teal);font-weight:600}
 </head>
 <body>
 <header>
-  <div class="wrap top"><h1>Archivio Vinili</h1><span class="v" id="ver"></span></div>
+  <div class="wrap top"><h1>Archivio Vinili</h1><span class="v"><span id="who"></span> <span id="ver"></span></span></div>
   <div class="wrap tabs" role="tablist">
     <button role="tab" data-tab="scan" aria-selected="true">Scansiona</button>
     <button role="tab" data-tab="coll" aria-selected="false">Collezione <span id="cnt"></span></button>
@@ -135,6 +137,24 @@ a.ext{color:var(--teal);font-weight:600}
 </section>
 
 <section id="v-set" class="hidden set">
+  <div class="card pad hidden" id="acc">
+    <h3>Account</h3>
+    <div id="acc-out">
+      <p class="hint" style="margin-top:0">Con un account ritrovi la stessa collezione e le stesse chiavi su iPhone, Android e computer.</p>
+      <form id="accform" autocomplete="on">
+        <label class="f">Email<input id="a-mail" type="email" autocomplete="username" inputmode="email"></label>
+        <label class="f" style="margin-top:10px">Password (almeno 6 caratteri)<input id="a-pw" type="password" autocomplete="current-password"></label>
+        <div class="row"><button class="btn red" id="a-in">Accedi</button><button class="btn ghost" type="button" id="a-new">Crea account</button></div>
+      </form>
+      <div class="row"><button class="btn ghost sm" type="button" id="a-forgot">Password dimenticata</button></div>
+    </div>
+    <div id="acc-in" class="hidden">
+      <p style="margin:0">Connesso come <b id="a-who"></b></p>
+      <p class="hint" id="a-sync"></p>
+      <div class="row"><button class="btn ghost hidden" id="a-migr"></button><button class="btn ghost" id="a-out">Esci</button></div>
+    </div>
+    <p class="hint" id="a-msg"></p>
+  </div>
   <div class="card pad">
     <h3>Chiavi</h3>
     <label class="f">Riconoscimento delle copertine<select id="k-prov"><option value="gemini">Gemini di Google (gratis)</option><option value="claude">Claude (a pagamento)</option></select></label>
@@ -145,7 +165,7 @@ a.ext{color:var(--teal);font-weight:600}
     <label class="f">Valuta dei prezzi<select id="k-cur"><option>EUR</option><option>USD</option><option>GBP</option></select></label>
     <label class="chk"><input type="checkbox" id="k-sync"> Aggiungi i dischi salvati anche alla mia collezione Discogs</label>
     <div class="row"><button class="btn" id="savecfg">Salva</button><button class="btn ghost" id="test">Prova le chiavi</button></div>
-    <p class="hint" id="testres">Le chiavi restano solo su questo dispositivo e non finiscono nel backup.</p>
+    <p class="hint" id="testres">Le chiavi restano su questo dispositivo e, se hai un account, nel tuo account privato. Non finiscono nel backup.</p>
   </div>
   <div class="card pad">
     <h3>Backup</h3>
@@ -160,7 +180,7 @@ a.ext{color:var(--teal);font-weight:600}
 
 <script>
 {
-const VERSION='0.2 beta';
+const VERSION='0.3 beta';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const https=u=>/^https:\/\//.test(u||'')?u:'';
@@ -177,7 +197,8 @@ $('#k-prov').onchange=provUI;
 function fillCfg(){$('#k-prov').value=cfg.prov;$('#k-gemini').value=cfg.gemini;provUI();$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!cfg.dg)}
 fillCfg();
 $('#savecfg').onclick=()=>{const g=$('#k-gemini').value.trim();cfg={prov:$('#k-prov').value,gemini:g,gmodel:g===cfg.gemini?cfg.gmodel:'',claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
-  try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}fillCfg();$('#testres').innerHTML='<span class="ok">Salvato.</span>'};
+  saveCfg();fillCfg();$('#testres').innerHTML='<span class="ok">Salvato.</span>'};
+function saveCfg(){try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}if(user&&fs)fs.collection('users').doc(user.uid).collection('impostazioni').doc('cfg').set({cfg,agg:Date.now()},{merge:true}).catch(()=>{})}
 
 /* ===== rete: nativa su Android, fetch altrove ===== */
 const pend={};let nid=0;
@@ -245,7 +266,7 @@ async function askGemini(keys,text){
     const r=await http('POST',GAPI+'models/'+m+':generateContent',{'content-type':'application/json','x-goog-api-key':cfg.gemini},body);
     let j=null;try{j=JSON.parse(r.body)}catch{}
     if(r.status===200){const t=((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-      if(cfg.gmodel!==m){cfg.gmodel=m;try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}}return t}
+      if(cfg.gmodel!==m){cfg.gmodel=m;saveCfg()}return t}
     if(r.status===0)throw new Error('Nessuna connessione a Gemini');
     if(r.status===400&&/API key/i.test(r.body))throw new Error('Chiave Gemini non valida');
     last=(j&&j.error&&j.error.message)||('Gemini '+r.status);
@@ -274,9 +295,14 @@ let idb;
 const openDb=()=>new Promise((ok,ko)=>{const r=indexedDB.open('archivio-vinili',1);r.onupgradeneeded=()=>{r.result.createObjectStore('dischi',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
 const tx=(mode,fn)=>new Promise((ok,ko)=>{const t=idb.transaction('dischi',mode),s=t.objectStore('dischi');const res=fn(s);t.oncomplete=()=>ok(res&&res.result);t.onerror=()=>ko(t.error)});
 let items=[];
-async function load(){items=await tx('readonly',s=>s.getAll())||[];render()}
-const put=d=>tx('readwrite',s=>s.put(d));
-const del=id=>tx('readwrite',s=>s.delete(id));
+/* dove vive la collezione: sul dispositivo, oppure nell'account (Firestore, funziona anche offline) */
+let fb=null,auth=null,fs=null,user=null,unsub=null;
+const cloud=()=>!!(user&&fs);
+const col=()=>fs.collection('users').doc(user.uid).collection('dischi');
+const clean=d=>JSON.parse(JSON.stringify(d));
+async function load(){if(!cloud())items=await tx('readonly',s=>s.getAll())||[];render()}
+function put(d){if(cloud()){col().doc(String(d.id)).set(clean(d)).catch(e=>console.warn('sync',e));return Promise.resolve()}return tx('readwrite',s=>s.put(d))}
+function del(id){if(cloud()){col().doc(String(id)).delete().catch(()=>{});return Promise.resolve()}return tx('readwrite',s=>s.delete(id))}
 
 /* ===== foto ===== */
 const SL=[['front','Fronte','copertina'],['back','Retro','copertina'],['label','Etichetta','lato A']];
@@ -451,12 +477,51 @@ $('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;
     let n=0;for(const d of j.dischi)if(d&&d.id){await put(d);n++}await load();$('#bkmsg').textContent=`Importati ${n} dischi.`}
   catch(err){$('#bkmsg').textContent='Importazione non riuscita: '+err.message}e.target.value=''};
 
+/* ===== account ===== */
+const AERR={'auth/invalid-email':'Email non valida.','auth/email-already-in-use':'Esiste già un account con questa email: usa Accedi.','auth/weak-password':'Password troppo corta: almeno 6 caratteri.',
+ 'auth/invalid-credential':'Email o password sbagliate.','auth/wrong-password':'Email o password sbagliate.','auth/user-not-found':'Nessun account con questa email: usa Crea account.',
+ 'auth/too-many-requests':'Troppi tentativi: riprova tra qualche minuto.','auth/network-request-failed':'Nessuna connessione a internet.','auth/missing-password':'Scrivi la password.'};
+const amsg=(t,err)=>{$('#a-msg').innerHTML=t?`<span class="${err?'ko':'ok'}">${esc(t)}</span>`:''};
+const aerr=e=>amsg(AERR[e.code]||('Errore: '+(e.message||e.code)),1);
+function initAccount(){
+  const c=window.AV_FIREBASE;if(!c||!window.firebase)return;
+  try{fb=firebase.initializeApp(c);auth=firebase.auth();fs=firebase.firestore();
+    try{fs.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch{}}catch(e){console.warn(e);return}
+  $('#acc').classList.remove('hidden');
+  $('#accform').onsubmit=async e=>{e.preventDefault();amsg('');try{await auth.signInWithEmailAndPassword($('#a-mail').value.trim(),$('#a-pw').value)}catch(err){aerr(err)}};
+  $('#a-new').onclick=async()=>{amsg('');try{await auth.createUserWithEmailAndPassword($('#a-mail').value.trim(),$('#a-pw').value);amsg('Account creato.')}catch(err){aerr(err)}};
+  $('#a-forgot').onclick=async()=>{const m=$('#a-mail').value.trim();if(!m){amsg('Scrivi prima la tua email qui sopra.',1);return}
+    try{await auth.sendPasswordResetEmail(m);amsg('Ti ho mandato una mail per scegliere una nuova password (guarda anche nello spam).')}catch(err){aerr(err)}};
+  $('#a-out').onclick=async()=>{if(!$('#a-out').dataset.ok){$('#a-out').dataset.ok=1;$('#a-out').textContent='Tocca ancora per uscire';return}
+    delete $('#a-out').dataset.ok;$('#a-out').textContent='Esci';
+    Object.assign(cfg,{gemini:'',gmodel:'',claude:'',dg:''});try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}
+    await auth.signOut()};
+  $('#a-migr').onclick=async()=>{const b=$('#a-migr');b.disabled=true;const loc=await tx('readonly',s=>s.getAll())||[];
+    for(const d of loc)await col().doc(String(d.id)).set(clean(d),{merge:true}).catch(()=>{});
+    await tx('readwrite',s=>s.clear());b.classList.add('hidden');amsg(loc.length===1?'Disco caricato nel tuo account.':`Caricati ${loc.length} dischi nel tuo account.`)};
+  auth.onAuthStateChanged(async u=>{
+    user=u;if(unsub){unsub();unsub=null}
+    $('#acc-out').classList.toggle('hidden',!!u);$('#acc-in').classList.toggle('hidden',!u);$('#who').textContent=u?u.email.split('@')[0]+' ·':'';
+    if(!u){fillCfg();await load();return}
+    $('#a-who').textContent=u.email;$('#a-pw').value='';
+    try{const snap=await fs.collection('users').doc(u.uid).collection('impostazioni').doc('cfg').get();const cc=snap.exists&&snap.data().cfg;
+      if(cc&&(cc.gemini||cc.claude||cc.dg)){Object.assign(cfg,cc);try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}}else saveCfg()}catch(e){console.warn(e)}
+    fillCfg();
+    $('#a-sync').textContent='Sincronizzazione in corso…';
+    unsub=col().onSnapshot({includeMetadataChanges:true},sn=>{items=sn.docs.map(x=>x.data());render();
+      $('#a-sync').textContent=sn.metadata.hasPendingWrites||sn.metadata.fromCache?'Modifiche salvate sul telefono: si sincronizzano appena c’è internet.':'Collezione sincronizzata.'},
+      e=>{$('#a-sync').textContent='Sincronizzazione non riuscita: '+e.message});
+    try{const loc=await tx('readonly',s=>s.count());if(loc){const b=$('#a-migr');b.textContent=loc===1?'Carica nel mio account il disco di questo dispositivo':`Carica nel mio account i ${loc} dischi di questo dispositivo`;b.classList.remove('hidden');b.disabled=false}}catch{}
+    if(cfg.dg&&!$('#v-set').classList.contains('hidden'))tab('scan');
+  });
+}
+
 /* ===== navigazione e avvio ===== */
 function tab(n){for(const k of['scan','coll','set']){$('#v-'+k).classList.toggle('hidden',k!==n);$(`[data-tab=${k}]`).setAttribute('aria-selected',k===n)}scrollTo(0,0);if(n==='coll')render()}
 document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)tab(t.dataset.tab)};
 window.__tab=tab;
 (async()=>{try{idb=await openDb();await load();navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){status('Archivio non disponibile su questo dispositivo: '+esc(e.message),1)}
-  if(!cfg.dg)tab('set')})();
+  initAccount();if(!cfg.dg)tab('set')})();
 }
 </script>
 </body>
