@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Archivio Vinili</title>
+<style>
+/* Archivio Vinili beta: nero vinile, vermiglio etichetta, verde acqua per i valori */
+:root{color-scheme:light dark;--bg:#f4f3ef;--card:#fff;--ink:#141414;--mut:#5d5b57;--line:#dedbd3;--red:#e8442a;--teal:#137a78;--tealbg:#eaf5f4;--vin:#111}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0e0f;--card:#19191b;--ink:#f1efe9;--mut:#a3a09a;--line:#2c2c2f;--teal:#3cc2bd;--tealbg:#12302f}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{line-height:1.1;margin:0;font-weight:800;letter-spacing:-.01em}
+.wrap{max-width:760px;margin:0 auto;padding:0 max(4vw,14px)}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+.btn{min-height:46px;border:0;border-radius:12px;padding:0 16px;font-weight:600;cursor:pointer;background:var(--ink);color:var(--bg)}
+.btn.red{background:var(--red);color:#fff}.btn.ghost{background:transparent;border:1.5px solid var(--line);color:var(--ink)}
+.btn.teal{background:var(--teal);color:#fff}.btn.sm{min-height:38px;font-size:14px;padding:0 12px}
+.btn:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.hidden{display:none!important}
+input,select,textarea{min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);width:100%}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.row>.btn{flex:1 1 140px}
+.hint{color:var(--mut);font-size:14px;margin:10px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-top:16px;overflow:hidden}
+.pad{padding:16px}
+.status{margin-top:14px;padding:13px 15px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:15px}
+.status.err{border-color:var(--red)}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{background:var(--vin);color:#f1efe9;padding-top:max(14px,env(safe-area-inset-top));position:sticky;top:0;z-index:5}
+header .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+header h1{font-size:28px}header .v{font-size:12px;color:#8f8b84}
+.tabs{display:flex;margin-top:8px}
+.tabs button{flex:1;min-height:46px;border:0;background:transparent;color:#b9b5ad;font-weight:600;border-bottom:3px solid transparent;cursor:pointer;font-size:15px}
+.tabs button[aria-selected=true]{color:#fff;border-color:var(--red)}
+main{padding:18px 0 calc(60px + env(safe-area-inset-bottom))}
+
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.slot{position:relative;aspect-ratio:1;border-radius:6px;background:var(--card);border:1.5px dashed var(--line);cursor:pointer;overflow:hidden;display:grid;place-items:center;text-align:center}
+.slot.req{border-color:var(--red)}
+.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slot .disc{position:absolute;width:56%;aspect-ratio:1;border-radius:50%;right:-14%;top:-14%;background:radial-gradient(circle,var(--red) 0 17%,#000 18% 20%,#1b1b1b 21% 40%,#0d0d0d 41% 60%,#1b1b1b 61%)}
+.slot .lab{position:relative;z-index:1;font-weight:600;font-size:15px;padding:10px;align-self:end;justify-self:start;text-align:left}
+.slot .lab small{display:block;font-weight:400;color:var(--mut);font-size:12px}
+.slot.has .lab,.slot.has .disc{display:none}
+.slot .x{position:absolute;z-index:2;top:5px;right:5px;width:34px;height:34px;border-radius:50%;border:0;background:#000b;color:#fff;font-size:18px;display:none}
+.slot.has .x{display:block}
+.or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px;margin:22px 0 10px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.manual{display:flex;gap:8px}.manual input{flex:1}
+
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fields .w{grid-column:1/-1}
+@media(max-width:480px){.fields{grid-template-columns:minmax(0,1fr)}}
+.cands{display:flex;flex-direction:column}
+.cand{display:flex;gap:12px;align-items:center;padding:12px 16px;border:0;border-top:1px solid var(--line);background:transparent;text-align:left;width:100%;cursor:pointer}
+.cand:first-child{border-top:0}
+.cand img,.ph{width:56px;height:56px;border-radius:3px;object-fit:cover;flex:none;background:#1b1b1b}
+.cand .t{flex:1}.cand b{display:block;font-size:15px}.cand span{font-size:13px;color:var(--mut)}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--tealbg);color:var(--teal);margin-top:3px}
+.head{display:flex;gap:14px;align-items:center}
+.head img{width:92px;height:92px;object-fit:cover;border-radius:4px;flex:none;background:var(--line)}
+.head h2{font-size:22px}.head p{margin:4px 0 0;color:var(--mut);font-size:14px}
+.val{padding:14px 16px;background:var(--tealbg);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.val b{font-size:34px;color:var(--teal);white-space:nowrap;font-weight:800}
+.val span{font-size:13px;color:var(--mut);max-width:30ch}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 0;border-top:1px solid var(--line)}td.n{text-align:right;white-space:nowrap;font-weight:600}
+tr.on td{color:var(--teal);font-weight:700}
+.mx{font-family:ui-monospace,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}
+details summary{cursor:pointer;font-weight:600;padding:4px 0;min-height:32px}
+a.ext{color:var(--teal);font-weight:600}
+
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sum b{display:block;font-size:clamp(18px,5.5vw,26px);white-space:nowrap;font-weight:800}
+.sum small{color:var(--mut);font-size:12px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.tools>*{flex:1 1 150px;width:auto}
+.list{display:flex;flex-direction:column;gap:8px}
+.it{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;text-align:left;width:100%}
+.it img{width:56px;height:56px;border-radius:3px;object-fit:cover;flex:none;background:#1b1b1b}
+.it .t{flex:1}.it b{display:block;font-size:15px}.it .t span{font-size:13px;color:var(--mut)}
+.it .p{font-weight:700;white-space:nowrap;color:var(--teal);text-align:right;font-size:15px}
+.it .p small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.empty{padding:30px 10px;text-align:center;color:var(--mut)}
+.set h3{font-size:18px;margin:6px 0 10px}
+.set .f{margin-top:10px}
+.ok{color:var(--teal);font-weight:600}.ko{color:var(--red);font-weight:600}
+.chk{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}.chk input{width:22px;min-height:22px}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vinili">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#111111">
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</head>
+<body>
+<header>
+  <div class="wrap top"><h1>Archivio Vinili</h1><span class="v" id="ver"></span></div>
+  <div class="wrap tabs" role="tablist">
+    <button role="tab" data-tab="scan" aria-selected="true">Scansiona</button>
+    <button role="tab" data-tab="coll" aria-selected="false">Collezione <span id="cnt"></span></button>
+    <button role="tab" data-tab="set" aria-selected="false">Impostazioni</button>
+  </div>
+</header>
+
+<main class="wrap">
+<section id="v-scan">
+  <div id="needkeys" class="status err hidden" style="margin:0 0 14px">Per iniziare inserisci la chiave Claude e il token Discogs in <b>Impostazioni</b>.</div>
+  <div class="slots" id="slots"></div>
+  <p class="hint">Tocca una busta per fotografare. Il fronte basta; retro ed etichetta aiutano a trovare la stampa esatta.</p>
+  <div class="row"><button class="btn red" id="go" disabled>Identifica disco</button><button class="btn ghost" id="reset">Nuovo</button></div>
+  <div class="or">oppure cerca su Discogs senza foto</div>
+  <form class="manual" id="manual"><input id="mq" placeholder="Barcode, n. catalogo o artista e titolo" autocomplete="off"><button class="btn">Cerca</button></form>
+  <div id="st"></div>
+  <div id="flow"></div>
+</section>
+
+<section id="v-coll" class="hidden">
+  <div class="sum"><div><b id="s-n">0</b><small>dischi</small></div><div><b id="s-v">–</b><small>valore</small></div><div><b id="s-p">–</b><small>spesa</small></div></div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="Cerca artista, titolo, catalogo">
+    <select id="ord"><option value="new">Ultimi aggiunti</option><option value="art">Artista A–Z</option><option value="val">Valore più alto</option><option value="year">Anno</option></select>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="row"><button class="btn ghost" id="refresh">Aggiorna tutti i valori</button></div>
+  <div id="rst"></div>
+</section>
+
+<section id="v-set" class="hidden set">
+  <div class="card pad">
+    <h3>Chiavi</h3>
+    <label class="f">Chiave API Claude (console.anthropic.com)<input id="k-claude" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <label class="f">Modello<select id="k-model"><option value="claude-sonnet-5-5">Sonnet: più preciso</option><option value="claude-haiku-5-5">Haiku: più economico</option></select></label>
+    <label class="f">Token personale Discogs (Impostazioni › Sviluppatori)<input id="k-dg" type="password" autocomplete="off"></label>
+    <label class="f">Valuta dei prezzi<select id="k-cur"><option>EUR</option><option>USD</option><option>GBP</option></select></label>
+    <label class="chk"><input type="checkbox" id="k-sync"> Aggiungi i dischi salvati anche alla mia collezione Discogs</label>
+    <div class="row"><button class="btn" id="savecfg">Salva</button><button class="btn ghost" id="test">Prova le chiavi</button></div>
+    <p class="hint" id="testres">Le chiavi restano solo su questo dispositivo e non finiscono nel backup.</p>
+  </div>
+  <div class="card pad">
+    <h3>Backup</h3>
+    <p class="hint" style="margin-top:0">Esporta la collezione prima di cambiare telefono o reinstallare l'app. Le foto restano in miniatura.</p>
+    <div class="row"><button class="btn" id="exp">Esporta backup</button><button class="btn ghost" id="csv">Esporta per Excel (CSV)</button></div>
+    <div class="row"><label class="btn ghost" style="display:grid;place-items:center">Importa backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+    <p class="hint" id="bkmsg"></p>
+  </div>
+  <p class="hint">Archivio Vinili <span id="ver2"></span>. Dati dei dischi e prezzi da Discogs; il riconoscimento delle foto usa Claude.</p>
+</section>
+</main>
+
+<script>
+{
+const VERSION='0.1 beta';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const https=u=>/^https:\/\//.test(u||'')?u:'';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+$('#ver').textContent=$('#ver2').textContent='v'+VERSION;
+
+/* ===== impostazioni ===== */
+let cfg={claude:'',model:'claude-sonnet-5-5',dg:'',cur:'EUR',sync:false};
+try{Object.assign(cfg,JSON.parse(localStorage.getItem('av:cfg')||'{}'))}catch{}
+const money=(n,c)=>(n==null||isNaN(n))?'–':Number(n).toLocaleString('it-IT',{style:'currency',currency:c||cfg.cur,maximumFractionDigits:Number(n)<20?2:0});
+function fillCfg(){$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!(cfg.claude&&cfg.dg))}
+fillCfg();
+$('#savecfg').onclick=()=>{cfg={claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
+  try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}fillCfg();$('#testres').innerHTML='<span class="ok">Salvato.</span>'};
+
+/* ===== rete: nativa su Android, fetch altrove ===== */
+const pend={};let nid=0;
+window.__netcb=(id,res)=>{const p=pend[id];if(p){delete pend[id];p(res)}};
+async function http(method,url,headers={},body=null){
+  if(window.AndroidNet){return new Promise(ok=>{const id='n'+(++nid);pend[id]=r=>ok(typeof r==='string'?JSON.parse(r):r);window.AndroidNet.request(id,method,url,JSON.stringify(headers),body||'')})}
+  try{const r=await fetch(url,{method,headers,body});return{status:r.status,body:await r.text()}}catch(e){return{status:0,body:String(e.message||e)}}
+}
+
+/* ===== Discogs ===== */
+let lastDg=0;
+async function dg(path,params={},method='GET'){
+  if(!cfg.dg)throw new Error('Manca il token Discogs');
+  const p=new URLSearchParams({...params,token:cfg.dg});
+  for(let a=0;a<3;a++){
+    const w=1050-(Date.now()-lastDg);if(w>0)await sleep(w);lastDg=Date.now();
+    const r=await http(method,'https://api.discogs.com'+path+'?'+p,window.AndroidNet?{'User-Agent':'ArchivioVinili/'+VERSION}:{});
+    if(r.status===429){await sleep(5000);continue}
+    if(r.status===0)throw new Error('Nessuna connessione a Discogs');
+    let j=null;try{j=JSON.parse(r.body)}catch{}
+    if(r.status>=400){const e=new Error((j&&j.message)||('Discogs '+r.status));e.status=r.status;throw e}
+    return j||{};
+  }
+  throw new Error('Discogs: troppe richieste, riprova tra un minuto');
+}
+
+/* ===== Claude ===== */
+const PROMPT=k=>`Sei un esperto collezionista di dischi in vinile e conosci a fondo il database Discogs.
+Le immagini sono, in quest'ordine: ${k.map(x=>({front:'fronte copertina',back:'retro copertina',label:'etichetta del disco'})[x]).join(', ')}.
+Leggi con attenzione tutto il testo visibile e ricava i dati per cercare la stampa esatta su Discogs.
+Rispondi SOLO con un oggetto JSON con queste chiavi (stringa vuota se non leggibile, non inventare codici):
+{"artista":"","titolo":"","etichetta":"nome etichetta discografica","catalogo":"numero di catalogo esattamente come stampato","barcode":"solo cifre","anno":"","paese":"paese di stampa in inglese come su Discogs, es. Italy, Germany, UK, US","formato":"LP, 12\\", 7\\", 2xLP…","matrice":"codici di matrice/runout se visibili","indizi":"breve: elementi utili a distinguere la stampa (es. Made in Italy, prezzo in lire, SIAE, logo etichetta)","certezza":"alta|media|bassa"}`;
+async function askClaude(keys){
+  if(!cfg.claude)throw new Error('Manca la chiave Claude');
+  const content=keys.map(k=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:shots[k].b64}}));
+  content.push({type:'text',text:PROMPT(keys)});
+  const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:1200,messages:[{role:'user',content}]}));
+  let j=null;try{j=JSON.parse(r.body)}catch{}
+  if(r.status===0)throw new Error('Nessuna connessione');
+  if(r.status===401)throw new Error('Chiave Claude non valida');
+  if(r.status>=400)throw new Error((j&&j.error&&j.error.message)||('Claude '+r.status));
+  const t=(j.content||[]).map(c=>c.text||'').join(''),a=t.indexOf('{'),b=t.lastIndexOf('}');
+  if(a<0)throw new Error('Risposta non leggibile');
+  return JSON.parse(t.slice(a,b+1));
+}
+
+/* ===== archivio locale (IndexedDB) ===== */
+let idb;
+const openDb=()=>new Promise((ok,ko)=>{const r=indexedDB.open('archivio-vinili',1);r.onupgradeneeded=()=>{r.result.createObjectStore('dischi',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+const tx=(mode,fn)=>new Promise((ok,ko)=>{const t=idb.transaction('dischi',mode),s=t.objectStore('dischi');const res=fn(s);t.oncomplete=()=>ok(res&&res.result);t.onerror=()=>ko(t.error)});
+let items=[];
+async function load(){items=await tx('readonly',s=>s.getAll())||[];render()}
+const put=d=>tx('readwrite',s=>s.put(d));
+const del=id=>tx('readwrite',s=>s.delete(id));
+
+/* ===== foto ===== */
+const SL=[['front','Fronte','copertina'],['back','Retro','copertina'],['label','Etichetta','lato A']];
+const shots={};
+$('#slots').innerHTML=SL.map(([k,a,b],i)=>`<label class="slot${i?'':' req'}" id="sl-${k}"><input type="file" accept="image/*" capture="environment" hidden data-k="${k}"><span class="disc"></span><span class="lab">${a}<small>${b}</small></span><button class="x" type="button" data-x="${k}" aria-label="Rimuovi foto">×</button></label>`).join('');
+function resize(file,max,q){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const r=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',q))};im.onerror=()=>ko(new Error('Foto non leggibile'));im.src=u})}
+$('#slots').addEventListener('change',async e=>{const k=e.target.dataset.k,f=e.target.files&&e.target.files[0];if(!f)return;
+  try{const big=await resize(f,1400,.85),th=await resize(f,240,.7);shots[k]={b64:big.split(',')[1],thumb:th};
+  const s=$('#sl-'+k);s.classList.add('has');s.querySelector('img')?.remove();const im=document.createElement('img');im.src=th;im.alt='';s.prepend(im)}catch(err){status(esc(err.message),1)}
+  e.target.value='';upd()});
+$('#slots').addEventListener('click',e=>{const k=e.target.dataset.x;if(!k)return;e.preventDefault();clearShot(k);upd()});
+function clearShot(k){delete shots[k];const s=$('#sl-'+k);s.classList.remove('has');s.querySelector('img')?.remove()}
+const upd=()=>{$('#go').disabled=!Object.keys(shots).length};
+const status=(h,err)=>{$('#st').innerHTML=h?`<div class="status${err?' err':''}">${h}</div>`:''};
+const busy=t=>status('<span class="spin"></span>'+t);
+
+/* ===== flusso di identificazione ===== */
+let info=null,cands=[],cur=null,editId=null;
+$('#reset').onclick=()=>{SL.forEach(([k])=>clearShot(k));upd();info=null;cands=[];cur=null;editId=null;$('#flow').innerHTML='';status('');$('#mq').value=''};
+
+$('#go').onclick=async()=>{
+  const keys=SL.map(s=>s[0]).filter(k=>shots[k]);$('#go').disabled=true;$('#flow').innerHTML='';
+  try{busy('Leggo copertina ed etichetta…');info=await askClaude(keys);info.thumb=(shots.front||shots[keys[0]]).thumb;await search()}
+  catch(e){status('Non riuscito: '+esc(e.message),1)}finally{upd()}};
+$('#manual').onsubmit=async e=>{e.preventDefault();const q=$('#mq').value.trim();if(!q)return;
+  const dig=q.replace(/\D/g,'');info=/^\d{8,14}$/.test(q.replace(/[\s-]/g,''))?{barcode:dig}:{libero:q};info.thumb='';
+  try{await search()}catch(err){status('Non riuscito: '+esc(err.message),1)}};
+
+const N=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+async function search(){
+  busy('Cerco su Discogs…');const seen=new Map(),base={type:'release',per_page:'15'};
+  const tries=[];
+  if(info.barcode)tries.push({barcode:info.barcode,_b:1});
+  if(info.catalogo)tries.push({catno:info.catalogo,...(info.artista?{artist:info.artista}:{})});
+  if(info.catalogo)tries.push({catno:info.catalogo});
+  if(info.artista||info.titolo)tries.push({...(info.artista?{artist:info.artista}:{}),...(info.titolo?{release_title:info.titolo}:{}),format:'Vinyl'});
+  if(info.libero)tries.push({q:info.libero},{catno:info.libero});
+  for(const t of tries){const {_b,...p}=t;
+    try{const j=await dg('/database/search',{...base,...p});for(const r of j.results||[])if(!seen.has(r.id))seen.set(r.id,{...r,_b:!!_b})}catch(e){if(e.status===401)throw new Error('Token Discogs non valido')}
+    if(seen.size>=12)break}
+  cands=[...seen.values()].map(r=>({...r,score:score(r)})).sort((a,b)=>b.score-a.score).slice(0,12);
+  status('');showInfo();
+}
+function score(r){let s=0;
+  if(r._b)s+=60;
+  if(info.catalogo&&N(r.catno)===N(info.catalogo))s+=50;else if(info.catalogo&&N(r.catno).includes(N(info.catalogo)))s+=25;
+  if(info.paese&&N(r.country)===N(info.paese))s+=12;
+  if(info.anno&&String(r.year)===String(info.anno))s+=10;
+  if(info.etichetta&&(r.label||[]).some(l=>N(l).includes(N(info.etichetta))||N(info.etichetta).includes(N(l))))s+=10;
+  if((r.format||[]).includes('Vinyl'))s+=5;
+  if(info.titolo&&N(r.title).includes(N(info.titolo)))s+=8;
+  return s}
+
+const IF=[['artista','Artista'],['titolo','Titolo'],['etichetta','Etichetta'],['catalogo','N. catalogo'],['barcode','Barcode'],['paese','Paese'],['anno','Anno'],['matrice','Matrice','w']];
+function showInfo(){
+  const read=!info.libero;
+  $('#flow').innerHTML=`${read?`<div class="card"><details class="pad"><summary>Dati letti dalle foto${info.certezza?' · certezza '+esc(info.certezza):''}</summary>
+   <div class="fields" style="margin-top:10px">${IF.map(([k,l,w])=>`<label class="f ${w||''}">${l}<input data-i="${k}" value="${esc(info[k])}"></label>`).join('')}</div>
+   ${info.indizi?`<p class="hint">${esc(info.indizi)}</p>`:''}
+   <div class="row"><button class="btn ghost" id="again">Cerca di nuovo con questi dati</button></div></details></div>`:''}
+  <div class="card"><div class="pad" style="padding-bottom:6px"><h2 style="font-size:19px">${cands.length?'Quale stampa è la tua?':'Nessuna stampa trovata'}</h2>
+   <p class="hint" style="margin-top:4px">${cands.length?'In alto le più probabili. Tocca per vedere matrice e prezzi.':'Correggi i dati letti (soprattutto il numero di catalogo) e cerca di nuovo, oppure prova la ricerca a mano.'}</p></div>
+   <div class="cands">${cands.map((r,i)=>`<button class="cand" data-c="${i}">${https(r.thumb)?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span class="t"><b>${esc(r.title)}</b><span>${esc([r.year,r.country,(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</span>${i===0&&r.score>=50?'<br><span class="badge">Più probabile</span>':''}</span></button>`).join('')}</div></div>`;
+}
+$('#flow').addEventListener('input',e=>{const k=e.target.dataset.i;if(k)info[k]=e.target.value.trim()});
+
+const CMAP=[['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
+async function loadRelease(id){
+  const rel=await dg('/releases/'+id,{curr_abbr:cfg.cur});
+  let sugg=null;try{sugg=await dg('/marketplace/price_suggestions/'+id)}catch{}
+  const prezzi={};let valuta=cfg.cur;
+  if(sugg)for(const [c,l] of CMAP)if(sugg[l]&&sugg[l].value!=null){prezzi[c]=Math.round(sugg[l].value*100)/100;valuta=sugg[l].currency||valuta}
+  return{discogs_id:rel.id,uri:rel.uri,artista:((rel.artists||[]).map(a=>a.anv||a.name).join(', ')||rel.artists_sort||'').replace(/ \(\d+\)/g,''),titolo:rel.title,anno:rel.year||'',paese:rel.country||'',
+    etichetta:(rel.labels||[])[0]?.name||'',catalogo:(rel.labels||[])[0]?.catno||'',formato:(rel.formats||[]).map(f=>[f.qty>1?f.qty+'×':'',f.name,(f.descriptions||[]).join(', ')].join(' ').trim()).join(' / '),
+    identificativi:(rel.identifiers||[]).filter(x=>/Matrix|Runout|Barcode|Rights|Pressing|Label Code/i.test(x.type)).map(x=>({t:x.type,v:x.value,d:x.description||''})).slice(0,24),
+    dg_thumb:https((rel.images||[])[0]?.uri150)||https(rel.thumb),prezzi,valuta,min_vendita:rel.lowest_price??null,in_vendita:rel.num_for_sale??0,
+    have:rel.community?.have??null,want:rel.community?.want??null,agg:Date.now()}
+}
+$('#flow').addEventListener('click',async e=>{
+  if(e.target.id==='again'){try{await search()}catch(err){status('Non riuscito: '+esc(err.message),1)}return}
+  const c=e.target.closest('.cand');if(!c)return;const r=cands[+c.dataset.c];
+  try{busy('Carico matrice e prezzi…');const d=await loadRelease(r.id);status('');
+    cur={...d,cond:'VG+',cond_cop:'VG+',pagato:'',note:'',thumb:info.thumb||'',created:Date.now()};editId=null;showDetail()}
+  catch(err){status('Non riuscito: '+esc(err.message),1)}});
+
+const valueOf=d=>d.prezzi&&d.prezzi[d.cond]!=null?d.prezzi[d.cond]:(d.min_vendita??null);
+function showDetail(target='#flow'){
+  const d=cur,v=valueOf(d),hasP=d.prezzi&&Object.keys(d.prezzi).length;
+  const el=$(target);
+  el.innerHTML=`<div class="card">
+  <div class="pad head"><img src="${esc(d.thumb||d.dg_thumb||'')}" alt=""><div><h2>${esc(d.titolo)}</h2><p>${esc(d.artista)}</p><p>${esc([d.anno,d.paese,d.etichetta,d.catalogo].filter(Boolean).join(' · '))}</p><p>${esc(d.formato)}</p></div></div>
+  <div class="val"><b>${money(v,d.valuta)}</b><span>${hasP?`Prezzo suggerito da Discogs per un disco in ${esc(d.cond)}.`:'Prezzo più basso in vendita ora su Discogs.'} ${d.in_vendita?esc(d.in_vendita)+' copie in vendita.':''}</span></div>
+  <div class="pad">
+   ${hasP?`<table>${CMAP.filter(([c])=>d.prezzi[c]!=null).map(([c,l])=>`<tr class="${c===d.cond?'on':''}"><td>${esc(l)}</td><td class="n">${money(d.prezzi[c],d.valuta)}</td></tr>`).join('')}${d.min_vendita!=null?`<tr><td>Più basso in vendita ora</td><td class="n">${money(d.min_vendita,cfg.cur)}</td></tr>`:''}</table>`
+     :`<p class="hint" style="margin-top:0">Discogs non ha dato prezzi per condizione: di solito serve aver compilato le Impostazioni venditore sul sito Discogs.</p>`}
+   ${d.identificativi&&d.identificativi.length?`<details style="margin-top:12px"><summary>Matrice e codici: confrontali col tuo disco</summary><table>${d.identificativi.map(x=>`<tr><td>${esc(x.t)}${x.d?' · '+esc(x.d):''}<div class="mx">${esc(x.v)}</div></td></tr>`).join('')}</table></details>`:''}
+   <div class="fields" style="margin-top:14px">
+    <label class="f">Condizione disco<select data-d="cond">${CMAP.map(([c])=>`<option${c===d.cond?' selected':''}>${c}</option>`).join('')}</select></label>
+    <label class="f">Condizione copertina<select data-d="cond_cop">${CMAP.map(([c])=>`<option${c===d.cond_cop?' selected':''}>${c}</option>`).join('')}</select></label>
+    <label class="f">Prezzo pagato<input data-d="pagato" inputmode="decimal" value="${esc(d.pagato)}"></label>
+    <label class="f">Dove si trova<input data-d="posto" placeholder="es. Scaffale 2" value="${esc(d.posto)}"></label>
+    <label class="f w">Note<textarea data-d="note" rows="2">${esc(d.note)}</textarea></label>
+   </div>
+   <div class="row"><a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="${esc(https(d.uri)||'https://www.discogs.com/release/'+d.discogs_id)}" target="_blank" rel="noopener">Apri su Discogs</a>
+    <button class="btn red" id="save">${editId?'Salva modifiche':'Salva in collezione'}</button></div>
+   ${editId?`<div class="row"><button class="btn ghost" id="upd1">Aggiorna prezzi</button><button class="btn ghost" id="del">Elimina</button></div>`:''}
+  </div></div>`;
+  el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.d;if(!k||!cur)return;cur[k]=e.target.value;if(k==='cond')showDetailKeep()});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.d;if(k&&cur&&e.target.tagName!=='SELECT')cur[k]=e.target.value});
+function showDetailKeep(){const y=scrollY;showDetail(editId?'#flow':'#flow');scrollTo(0,y)}
+
+document.addEventListener('click',async e=>{
+  const id=e.target.id;
+  if(id==='save'){e.target.disabled=true;
+    const d={...cur,id:editId||String(Date.now()),pagato:cur.pagato===''||cur.pagato==null?null:Number(String(cur.pagato).replace(',','.')),valore:valueOf(cur)};
+    if(d.pagato!=null&&isNaN(d.pagato))d.pagato=null;
+    const wasEdit=!!editId;
+    try{await put(d);let msg=editId?'Modifiche salvate.':'Salvato in collezione. Avanti il prossimo!';
+      if(!editId&&cfg.sync){try{await addToDiscogs(d.discogs_id);msg+=' Aggiunto anche su Discogs.'}catch(err){msg+=' (Non aggiunto su Discogs: '+esc(err.message)+')'}}
+      $('#reset').click();await load();status(msg);if(wasEdit)tab('coll')}
+    catch(err){status('Salvataggio non riuscito: '+esc(err.message),1);e.target.disabled=false}}
+  if(id==='del'&&editId){if(e.target.dataset.ok){await del(editId);$('#reset').click();await load();tab('coll')}else{e.target.dataset.ok=1;e.target.textContent='Tocca ancora per eliminare'}}
+  if(id==='upd1'&&editId){try{busy('Aggiorno i prezzi…');const n=await loadRelease(cur.discogs_id);Object.assign(cur,{prezzi:n.prezzi,valuta:n.valuta,min_vendita:n.min_vendita,in_vendita:n.in_vendita,agg:n.agg});status('');showDetail()}catch(err){status(esc(err.message),1)}}
+});
+let dgUser=null;
+async function addToDiscogs(rid){if(!dgUser)dgUser=(await dg('/oauth/identity')).username;await dg(`/users/${encodeURIComponent(dgUser)}/collection/folders/1/releases/${rid}`,{},'POST')}
+
+/* ===== collezione ===== */
+function render(){const q=N($('#q').value),o=$('#ord').value;
+  let L=items.filter(d=>!q||N([d.artista,d.titolo,d.catalogo,d.etichetta,d.posto].join(' ')).includes(q));
+  const by={art:(a,b)=>(a.artista||'').localeCompare(b.artista||'')||(a.titolo||'').localeCompare(b.titolo||''),val:(a,b)=>(b.valore??-1)-(a.valore??-1),year:(a,b)=>(+a.anno||9999)-(+b.anno||9999),new:(a,b)=>b.created-a.created};
+  L.sort(by[o]);
+  $('#cnt').textContent=items.length?`(${items.length})`:'';
+  $('#s-n').textContent=items.length;$('#s-v').textContent=money(items.reduce((s,d)=>s+(Number(d.valore)||0),0));$('#s-p').textContent=money(items.reduce((s,d)=>s+(Number(d.pagato)||0),0));
+  $('#list').innerHTML=L.length?L.map(d=>`<button class="it" data-id="${esc(d.id)}">${d.thumb||https(d.dg_thumb)?`<img src="${esc(d.thumb||d.dg_thumb)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span class="t"><b>${esc(d.artista)} – ${esc(d.titolo)}</b><span>${esc([d.anno,d.paese,d.catalogo,d.cond].filter(Boolean).join(' · '))}</span></span><span class="p">${money(d.valore,d.valuta)}<small>${d.pagato!=null?'pagato '+money(d.pagato):''}</small></span></button>`).join('')
+    :`<p class="empty">${items.length?'Nessun disco trovato.':'Ancora nessun disco. Vai su Scansiona e fotografa il primo.'}</p>`}
+$('#q').oninput=render;$('#ord').onchange=render;
+$('#list').addEventListener('click',e=>{const b=e.target.closest('.it');if(!b)return;const d=items.find(x=>x.id===b.dataset.id);if(!d)return;
+  $('#reset').click();cur={...d};editId=d.id;tab('scan');showDetail()});
+$('#refresh').onclick=async()=>{const b=$('#refresh');b.disabled=true;let n=0,err=0;
+  for(const d of items){if(!d.discogs_id)continue;n++;$('#rst').innerHTML=`<div class="status"><span class="spin"></span>Aggiorno ${n} di ${items.length}…</div>`;
+    try{const x=await loadRelease(d.discogs_id);const nd={...d,prezzi:x.prezzi,valuta:x.valuta,min_vendita:x.min_vendita,in_vendita:x.in_vendita,agg:x.agg};nd.valore=valueOf(nd);await put(nd)}catch{err++}}
+  await load();$('#rst').innerHTML=`<div class="status">Valori aggiornati${err?`, ${err} non riusciti`:''}.</div>`;b.disabled=false};
+
+/* ===== impostazioni: prova chiavi ===== */
+$('#test').onclick=async()=>{$('#savecfg').click();const o=$('#testres');o.innerHTML='<span class="spin"></span>Provo…';let a,b;
+  try{const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:5,messages:[{role:'user',content:'ok'}]}));a=r.status===200?'<span class="ok">Claude: funziona</span>':`<span class="ko">Claude: errore ${r.status}</span>`}catch(e){a='<span class="ko">Claude: '+esc(e.message)+'</span>'}
+  try{const j=await dg('/oauth/identity');dgUser=j.username;b=`<span class="ok">Discogs: collegato come ${esc(j.username)}</span>`}catch(e){b='<span class="ko">Discogs: '+esc(e.message)+'</span>'}
+  o.innerHTML=a+'<br>'+b};
+
+/* ===== backup ===== */
+window.__savecb=m=>{$('#bkmsg').textContent=m};
+async function saveFile(name,mime,text){
+  if(window.AndroidBridge){window.AndroidBridge.saveFile(name,mime,text);return}
+  const f=new File([text],name,{type:mime});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});$('#bkmsg').textContent='File pronto.';return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.append(a);a.click();a.remove();$('#bkmsg').textContent='File scaricato.'}
+const stamp=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+$('#exp').onclick=()=>saveFile(`archivio-vinili-${stamp()}.json`,'application/json',JSON.stringify({app:'archivio-vinili',versione:VERSION,data:stamp(),dischi:items}));
+$('#csv').onclick=()=>{const H=['artista','titolo','anno','paese','etichetta','catalogo','formato','cond','cond_cop','valore','valuta','pagato','posto','note','discogs_id'];
+  const c=v=>'"'+String(v??'').replace(/"/g,'""')+'"';saveFile(`archivio-vinili-${stamp()}.csv`,'text/csv','﻿'+[H.join(';'),...items.map(d=>H.map(h=>c(d[h])).join(';'))].join('\r\n'))};
+$('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='archivio-vinili'||!Array.isArray(j.dischi))throw new Error('Non è un backup di Archivio Vinili');
+    let n=0;for(const d of j.dischi)if(d&&d.id){await put(d);n++}await load();$('#bkmsg').textContent=`Importati ${n} dischi.`}
+  catch(err){$('#bkmsg').textContent='Importazione non riuscita: '+err.message}e.target.value=''};
+
+/* ===== navigazione e avvio ===== */
+function tab(n){for(const k of['scan','coll','set']){$('#v-'+k).classList.toggle('hidden',k!==n);$(`[data-tab=${k}]`).setAttribute('aria-selected',k===n)}scrollTo(0,0);if(n==='coll')render()}
+document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)tab(t.dataset.tab)};
+window.__tab=tab;
+(async()=>{try{idb=await openDb();await load();navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){status('Archivio non disponibile su questo dispositivo: '+esc(e.message),1)}
+  if(!(cfg.claude&&cfg.dg))tab('set')})();
+}
+</script>
+</body>
+</html>
