@@ -91,6 +91,7 @@ a.ext{color:var(--teal);font-weight:600}
 .ok{color:var(--teal);font-weight:600}.ko{color:var(--red);font-weight:600}
 .chk{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}.chk input{width:22px;min-height:22px}
 </style>
+<script src="zxing.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -112,9 +113,9 @@ a.ext{color:var(--teal);font-weight:600}
 
 <main class="wrap">
 <section id="v-scan">
-  <div id="needkeys" class="status err hidden" style="margin:0 0 14px">Per iniziare inserisci la chiave Claude e il token Discogs in <b>Impostazioni</b>.</div>
+  <div id="needkeys" class="status err hidden" style="margin:0 0 14px">Per iniziare inserisci il token Discogs (gratuito) in <b>Impostazioni</b>. Con la chiave Gemini, anch'essa gratuita, l'app riconosce anche le copertine.</div>
   <div class="slots" id="slots"></div>
-  <p class="hint">Tocca una busta per fotografare. Il fronte basta; retro ed etichetta aiutano a trovare la stampa esatta.</p>
+  <p class="hint">Tocca una busta per fotografare. Il fronte basta; il retro col barcode, se c'è, dà subito la stampa esatta.</p>
   <div class="row"><button class="btn red" id="go" disabled>Identifica disco</button><button class="btn ghost" id="reset">Nuovo</button></div>
   <div class="or">oppure cerca su Discogs senza foto</div>
   <form class="manual" id="manual"><input id="mq" placeholder="Barcode, n. catalogo o artista e titolo" autocomplete="off"><button class="btn">Cerca</button></form>
@@ -136,8 +137,10 @@ a.ext{color:var(--teal);font-weight:600}
 <section id="v-set" class="hidden set">
   <div class="card pad">
     <h3>Chiavi</h3>
-    <label class="f">Chiave API Claude (console.anthropic.com)<input id="k-claude" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <label class="f">Modello<select id="k-model"><option value="claude-sonnet-5-5">Sonnet: più preciso</option><option value="claude-haiku-5-5">Haiku: più economico</option></select></label>
+    <label class="f">Riconoscimento delle copertine<select id="k-prov"><option value="gemini">Gemini di Google (gratis)</option><option value="claude">Claude (a pagamento)</option></select></label>
+    <div id="box-gemini"><label class="f">Chiave API Gemini (aistudio.google.com › Get API key)<input id="k-gemini" type="password" autocomplete="off" placeholder="AIza…"></label></div>
+    <div id="box-claude" class="hidden"><label class="f">Chiave API Claude (console.anthropic.com)<input id="k-claude" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <label class="f">Modello Claude<select id="k-model"><option value="claude-sonnet-5-5">Sonnet: più preciso</option><option value="claude-haiku-5-5">Haiku: più economico</option></select></label></div>
     <label class="f">Token personale Discogs (Impostazioni › Sviluppatori)<input id="k-dg" type="password" autocomplete="off"></label>
     <label class="f">Valuta dei prezzi<select id="k-cur"><option>EUR</option><option>USD</option><option>GBP</option></select></label>
     <label class="chk"><input type="checkbox" id="k-sync"> Aggiungi i dischi salvati anche alla mia collezione Discogs</label>
@@ -151,13 +154,13 @@ a.ext{color:var(--teal);font-weight:600}
     <div class="row"><label class="btn ghost" style="display:grid;place-items:center">Importa backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
     <p class="hint" id="bkmsg"></p>
   </div>
-  <p class="hint">Archivio Vinili <span id="ver2"></span>. Dati dei dischi e prezzi da Discogs; il riconoscimento delle foto usa Claude.</p>
+  <p class="hint">Archivio Vinili <span id="ver2"></span>. Dati dei dischi e prezzi da Discogs; le copertine sono lette da Gemini o Claude, il barcode dal telefono.</p>
 </section>
 </main>
 
 <script>
 {
-const VERSION='0.1 beta';
+const VERSION='0.2 beta';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const https=u=>/^https:\/\//.test(u||'')?u:'';
@@ -165,12 +168,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 $('#ver').textContent=$('#ver2').textContent='v'+VERSION;
 
 /* ===== impostazioni ===== */
-let cfg={claude:'',model:'claude-sonnet-5-5',dg:'',cur:'EUR',sync:false};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem('av:cfg')||'{}'))}catch{}
+let cfg={prov:'gemini',gemini:'',gmodel:'',claude:'',model:'claude-sonnet-5-5',dg:'',cur:'EUR',sync:false};
+try{const sv=JSON.parse(localStorage.getItem('av:cfg')||'{}');if(sv.claude&&!sv.prov)sv.prov='claude';Object.assign(cfg,sv)}catch{}
 const money=(n,c)=>(n==null||isNaN(n))?'–':Number(n).toLocaleString('it-IT',{style:'currency',currency:c||cfg.cur,maximumFractionDigits:Number(n)<20?2:0});
-function fillCfg(){$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!(cfg.claude&&cfg.dg))}
+const aiKey=()=>cfg.prov==='claude'?cfg.claude:cfg.gemini;
+function provUI(){const c=$('#k-prov').value==='claude';$('#box-claude').classList.toggle('hidden',!c);$('#box-gemini').classList.toggle('hidden',c)}
+$('#k-prov').onchange=provUI;
+function fillCfg(){$('#k-prov').value=cfg.prov;$('#k-gemini').value=cfg.gemini;provUI();$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!cfg.dg)}
 fillCfg();
-$('#savecfg').onclick=()=>{cfg={claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
+$('#savecfg').onclick=()=>{const g=$('#k-gemini').value.trim();cfg={prov:$('#k-prov').value,gemini:g,gmodel:g===cfg.gemini?cfg.gmodel:'',claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
   try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}fillCfg();$('#testres').innerHTML='<span class="ok">Salvato.</span>'};
 
 /* ===== rete: nativa su Android, fetch altrove ===== */
@@ -213,9 +219,54 @@ async function askClaude(keys){
   if(r.status===0)throw new Error('Nessuna connessione');
   if(r.status===401)throw new Error('Chiave Claude non valida');
   if(r.status>=400)throw new Error((j&&j.error&&j.error.message)||('Claude '+r.status));
-  const t=(j.content||[]).map(c=>c.text||'').join(''),a=t.indexOf('{'),b=t.lastIndexOf('}');
-  if(a<0)throw new Error('Risposta non leggibile');
+  return (j.content||[]).map(c=>c.text||'').join('');
+}
+
+/* ===== Gemini (piano gratuito) ===== */
+const GAPI='https://generativelanguage.googleapis.com/v1beta/';
+async function geminiModels(){
+  const r=await http('GET',GAPI+'models?pageSize=200',{'x-goog-api-key':cfg.gemini});
+  if(r.status===0)throw new Error('Nessuna connessione a Gemini');
+  let j=null;try{j=JSON.parse(r.body)}catch{}
+  if(r.status===400||r.status===403)throw new Error('Chiave Gemini non valida');
+  if(r.status>=400)throw new Error((j&&j.error&&j.error.message)||('Gemini '+r.status));
+  const ver=n=>parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);
+  return (j.models||[]).map(m=>m.name.replace(/^models\//,'')).filter(n=>/^gemini-[\d.]+-flash/.test(n)&&!/image|tts|audio|live|thinking|exp|embed|native/.test(n)&&(j.models.find(m=>m.name==='models/'+n).supportedGenerationMethods||[]).includes('generateContent'))
+    .sort((a,b)=>(/preview/.test(a)-/preview/.test(b))||(/lite/.test(a)-/lite/.test(b))||(ver(b)-ver(a))||(a.length-b.length));
+}
+async function askGemini(keys,text){
+  if(!cfg.gemini)throw new Error('Manca la chiave Gemini');
+  const parts=keys.map(k=>({inline_data:{mime_type:'image/jpeg',data:shots[k].b64}}));parts.push({text});
+  const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.1,responseMimeType:'application/json'}});
+  let list=cfg.gmodel?[cfg.gmodel]:[];if(!list.length)list=(await geminiModels()).slice(0,5);
+  if(!list.length)throw new Error('Nessun modello Gemini disponibile per questa chiave');
+  let last='';
+  for(const m of list){
+    const r=await http('POST',GAPI+'models/'+m+':generateContent',{'content-type':'application/json','x-goog-api-key':cfg.gemini},body);
+    let j=null;try{j=JSON.parse(r.body)}catch{}
+    if(r.status===200){const t=((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+      if(cfg.gmodel!==m){cfg.gmodel=m;try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}}return t}
+    if(r.status===0)throw new Error('Nessuna connessione a Gemini');
+    if(r.status===400&&/API key/i.test(r.body))throw new Error('Chiave Gemini non valida');
+    last=(j&&j.error&&j.error.message)||('Gemini '+r.status);
+    if(r.status===429&&!/limit: 0/.test(r.body)&&cfg.gmodel===m)throw new Error('Limite gratuito di Gemini raggiunto per ora: riprova tra un minuto (o domani se è il limite giornaliero)');
+    if(cfg.gmodel===m){cfg.gmodel='';list=(await geminiModels()).filter(x=>x!==m).slice(0,4)}
+  }
+  throw new Error(/quota|limit/i.test(last)?'Limite gratuito di Gemini raggiunto: riprova più tardi':last);
+}
+async function askAI(keys){
+  let t;
+  if(cfg.prov==='claude'){t=await askClaude(keys)}else{t=await askGemini(keys,PROMPT(keys))}
+  const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0)throw new Error('Risposta non leggibile');
   return JSON.parse(t.slice(a,b+1));
+}
+
+/* ===== barcode letto sul telefono (gratis) ===== */
+async function readBarcode(dataUrl){
+  for(let i=0;i<30&&!window.ZXing;i++)await sleep(100);
+  if(!window.ZXing)return '';
+  try{const Z=window.ZXing,hints=new Map();hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_E]);hints.set(Z.DecodeHintType.TRY_HARDER,true);
+    const res=await new Z.BrowserMultiFormatReader(hints).decodeFromImageUrl(dataUrl);return res?res.getText():''}catch{return ''}
 }
 
 /* ===== archivio locale (IndexedDB) ===== */
@@ -233,7 +284,7 @@ const shots={};
 $('#slots').innerHTML=SL.map(([k,a,b],i)=>`<label class="slot${i?'':' req'}" id="sl-${k}"><input type="file" accept="image/*" capture="environment" hidden data-k="${k}"><span class="disc"></span><span class="lab">${a}<small>${b}</small></span><button class="x" type="button" data-x="${k}" aria-label="Rimuovi foto">×</button></label>`).join('');
 function resize(file,max,q){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const r=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',q))};im.onerror=()=>ko(new Error('Foto non leggibile'));im.src=u})}
 $('#slots').addEventListener('change',async e=>{const k=e.target.dataset.k,f=e.target.files&&e.target.files[0];if(!f)return;
-  try{const big=await resize(f,1400,.85),th=await resize(f,240,.7);shots[k]={b64:big.split(',')[1],thumb:th};
+  try{const big=await resize(f,1400,.85),th=await resize(f,240,.7);shots[k]={b64:big.split(',')[1],full:big,thumb:th};
   const s=$('#sl-'+k);s.classList.add('has');s.querySelector('img')?.remove();const im=document.createElement('img');im.src=th;im.alt='';s.prepend(im)}catch(err){status(esc(err.message),1)}
   e.target.value='';upd()});
 $('#slots').addEventListener('click',e=>{const k=e.target.dataset.x;if(!k)return;e.preventDefault();clearShot(k);upd()});
@@ -248,7 +299,11 @@ $('#reset').onclick=()=>{SL.forEach(([k])=>clearShot(k));upd();info=null;cands=[
 
 $('#go').onclick=async()=>{
   const keys=SL.map(s=>s[0]).filter(k=>shots[k]);$('#go').disabled=true;$('#flow').innerHTML='';
-  try{busy('Leggo copertina ed etichetta…');info=await askClaude(keys);info.thumb=(shots.front||shots[keys[0]]).thumb;await search()}
+  try{busy('Cerco il barcode nelle foto…');let bc='';for(const k of ['back','front','label'])if(shots[k]&&!bc)bc=await readBarcode(shots[k].full);
+    if(aiKey()){busy(bc?'Barcode trovato. Leggo anche copertina ed etichetta…':'Leggo copertina ed etichetta…');info=await askAI(keys);if(bc)info.barcode=bc}
+    else if(bc)info={barcode:bc};
+    else{status('Nessun barcode nelle foto. Per riconoscere la copertina aggiungi la chiave Gemini gratuita in Impostazioni, oppure cerca a mano qui sotto.',1);return}
+    info.thumb=(shots.front||shots[keys[0]]).thumb;await search()}
   catch(e){status('Non riuscito: '+esc(e.message),1)}finally{upd()}};
 $('#manual').onsubmit=async e=>{e.preventDefault();const q=$('#mq').value.trim();if(!q)return;
   const dig=q.replace(/\D/g,'');info=/^\d{8,14}$/.test(q.replace(/[\s-]/g,''))?{barcode:dig}:{libero:q};info.thumb='';
@@ -374,7 +429,9 @@ $('#refresh').onclick=async()=>{const b=$('#refresh');b.disabled=true;let n=0,er
 
 /* ===== impostazioni: prova chiavi ===== */
 $('#test').onclick=async()=>{$('#savecfg').click();const o=$('#testres');o.innerHTML='<span class="spin"></span>Provo…';let a,b;
-  try{const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:5,messages:[{role:'user',content:'ok'}]}));a=r.status===200?'<span class="ok">Claude: funziona</span>':`<span class="ko">Claude: errore ${r.status}</span>`}catch(e){a='<span class="ko">Claude: '+esc(e.message)+'</span>'}
+  if(cfg.prov==='claude'){if(!cfg.claude)a='<span class="ko">Claude: manca la chiave</span>';else try{const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:5,messages:[{role:'user',content:'ok'}]}));a=r.status===200?'<span class="ok">Claude: funziona</span>':`<span class="ko">Claude: errore ${r.status}</span>`}catch(e){a='<span class="ko">Claude: '+esc(e.message)+'</span>'}}
+  else if(!cfg.gemini)a='<span class="ko">Gemini: manca la chiave (le copertine non saranno riconosciute, il barcode sì)</span>';
+  else try{const ms=await geminiModels();a=ms.length?`<span class="ok">Gemini: funziona (${esc(cfg.gmodel||ms[0])})</span>`:'<span class="ko">Gemini: nessun modello disponibile</span>'}catch(e){a='<span class="ko">Gemini: '+esc(e.message)+'</span>'}
   try{const j=await dg('/oauth/identity');dgUser=j.username;b=`<span class="ok">Discogs: collegato come ${esc(j.username)}</span>`}catch(e){b='<span class="ko">Discogs: '+esc(e.message)+'</span>'}
   o.innerHTML=a+'<br>'+b};
 
@@ -399,7 +456,7 @@ function tab(n){for(const k of['scan','coll','set']){$('#v-'+k).classList.toggle
 document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)tab(t.dataset.tab)};
 window.__tab=tab;
 (async()=>{try{idb=await openDb();await load();navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){status('Archivio non disponibile su questo dispositivo: '+esc(e.message),1)}
-  if(!(cfg.claude&&cfg.dg))tab('set')})();
+  if(!cfg.dg)tab('set')})();
 }
 </script>
 </body>
