@@ -39,7 +39,8 @@ header h1{font-size:28px}header .v{font-size:12px;color:#8f8b84}
 .tabs button[aria-selected=true]{color:#fff;border-color:var(--red)}
 main{padding:18px 0 calc(60px + env(safe-area-inset-bottom))}
 
-.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media(max-width:360px){.slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .slot{position:relative;aspect-ratio:1;border-radius:6px;background:var(--card);border:1.5px dashed var(--line);cursor:pointer;overflow:hidden;display:grid;place-items:center;text-align:center}
 .slot.req{border-color:var(--red)}
 .slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -115,9 +116,10 @@ a.ext{color:var(--teal);font-weight:600}
 
 <main class="wrap">
 <section id="v-scan">
+  <div id="needup" class="status hidden" style="margin:0 0 14px">È disponibile una nuova versione: vai in <b>Impostazioni › Cerca aggiornamenti</b>.</div>
   <div id="needkeys" class="status err hidden" style="margin:0 0 14px">Per iniziare inserisci il token Discogs (gratuito) in <b>Impostazioni</b>. Con la chiave Gemini, anch'essa gratuita, l'app riconosce anche le copertine.</div>
   <div class="slots" id="slots"></div>
-  <p class="hint">Tocca una busta per fotografare. Il fronte basta; il retro col barcode, se c'è, dà subito la stampa esatta.</p>
+  <p class="hint">Tocca una busta per fotografare. Il fronte basta; il retro col barcode dà subito la stampa esatta. Per distinguere originale e ristampa, fotografa da vicino la matrice incisa vicino al centro del disco.</p>
   <div class="row"><button class="btn red" id="go" disabled>Identifica disco</button><button class="btn ghost" id="reset">Nuovo</button></div>
   <div class="or">oppure cerca su Discogs senza foto</div>
   <form class="manual" id="manual"><input id="mq" placeholder="Barcode, n. catalogo o artista e titolo" autocomplete="off"><button class="btn">Cerca</button></form>
@@ -157,8 +159,10 @@ a.ext{color:var(--teal);font-weight:600}
   </div>
   <div class="card pad">
     <h3>Chiavi</h3>
-    <label class="f">Riconoscimento delle copertine<select id="k-prov"><option value="gemini">Gemini di Google (gratis)</option><option value="claude">Claude (a pagamento)</option></select></label>
-    <div id="box-gemini"><label class="f">Chiave API Gemini (aistudio.google.com › Get API key)<input id="k-gemini" type="password" autocomplete="off" placeholder="AIza…"></label></div>
+    <p class="hint" style="margin-top:0">L'app prova le IA in quest'ordine: barcode letto dal telefono, Gemini Flash-Lite, Qwen, Gemini Flash. Tutte gratuite.</p>
+    <label class="f">Chiave Gemini, gratis (aistudio.google.com › Get API key)<input id="k-gemini" type="password" autocomplete="off" placeholder="AIza…"></label>
+    <label class="f">Chiave OpenRouter per Qwen, gratis (openrouter.ai › Keys)<input id="k-or" type="password" autocomplete="off" placeholder="sk-or-…"></label>
+    <label class="chk"><input type="checkbox" id="k-useclaude"> Usa anche Claude (a pagamento) come ultima risorsa</label>
     <div id="box-claude" class="hidden"><label class="f">Chiave API Claude (console.anthropic.com)<input id="k-claude" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
     <label class="f">Modello Claude<select id="k-model"><option value="claude-sonnet-5-5">Sonnet: più preciso</option><option value="claude-haiku-5-5">Haiku: più economico</option></select></label></div>
     <label class="f">Token personale Discogs (Impostazioni › Sviluppatori)<input id="k-dg" type="password" autocomplete="off"></label>
@@ -174,13 +178,20 @@ a.ext{color:var(--teal);font-weight:600}
     <div class="row"><label class="btn ghost" style="display:grid;place-items:center">Importa backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
     <p class="hint" id="bkmsg"></p>
   </div>
-  <p class="hint">Archivio Vinili <span id="ver2"></span>. Dati dei dischi e prezzi da Discogs; le copertine sono lette da Gemini o Claude, il barcode dal telefono.</p>
+  <div class="card pad">
+    <h3>Uso di oggi e aggiornamenti</h3>
+    <p class="hint" style="margin-top:0" id="usage"></p>
+    <div class="row"><button class="btn ghost" id="upcheck">Cerca aggiornamenti</button></div>
+    <p class="hint" id="upmsg"></p>
+  </div>
+  <p class="hint">Archivio Vinili <span id="ver2"></span>. Dati dei dischi e prezzi da Discogs; le copertine sono lette da Gemini, Qwen (tramite OpenRouter) o Claude; il barcode dal telefono.</p>
 </section>
 </main>
 
 <script>
 {
-const VERSION='0.3 beta';
+const VERSION='0.4 beta';
+const SITE='https://siskio.github.io/Archivio-Vinili-iOs/';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const https=u=>/^https:\/\//.test(u||'')?u:'';
@@ -188,17 +199,27 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 $('#ver').textContent=$('#ver2').textContent='v'+VERSION;
 
 /* ===== impostazioni ===== */
-let cfg={prov:'gemini',gemini:'',gmodel:'',claude:'',model:'claude-sonnet-5-5',dg:'',cur:'EUR',sync:false};
-try{const sv=JSON.parse(localStorage.getItem('av:cfg')||'{}');if(sv.claude&&!sv.prov)sv.prov='claude';Object.assign(cfg,sv)}catch{}
+let cfg={gemini:'',gmodels:{},orkey:'',qmodel:'',useClaude:false,claude:'',model:'claude-sonnet-5-5',dg:'',cur:'EUR',sync:false};
+try{const sv=JSON.parse(localStorage.getItem('av:cfg')||'{}');if(sv.prov==='claude'&&sv.claude&&sv.useClaude==null)sv.useClaude=true;delete sv.prov;delete sv.gmodel;Object.assign(cfg,sv);if(!cfg.gmodels)cfg.gmodels={}}catch{}
 const money=(n,c)=>(n==null||isNaN(n))?'–':Number(n).toLocaleString('it-IT',{style:'currency',currency:c||cfg.cur,maximumFractionDigits:Number(n)<20?2:0});
-const aiKey=()=>cfg.prov==='claude'?cfg.claude:cfg.gemini;
-function provUI(){const c=$('#k-prov').value==='claude';$('#box-claude').classList.toggle('hidden',!c);$('#box-gemini').classList.toggle('hidden',c)}
-$('#k-prov').onchange=provUI;
-function fillCfg(){$('#k-prov').value=cfg.prov;$('#k-gemini').value=cfg.gemini;provUI();$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!cfg.dg)}
-fillCfg();
-$('#savecfg').onclick=()=>{const g=$('#k-gemini').value.trim();cfg={prov:$('#k-prov').value,gemini:g,gmodel:g===cfg.gemini?cfg.gmodel:'',claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
+const claudeUI=()=>$('#box-claude').classList.toggle('hidden',!$('#k-useclaude').checked);
+$('#k-useclaude').onchange=claudeUI;
+function fillCfg(){$('#k-gemini').value=cfg.gemini;$('#k-or').value=cfg.orkey;$('#k-useclaude').checked=!!cfg.useClaude;claudeUI();$('#k-claude').value=cfg.claude;$('#k-model').value=cfg.model;$('#k-dg').value=cfg.dg;$('#k-cur').value=cfg.cur;$('#k-sync').checked=!!cfg.sync;$('#needkeys').classList.toggle('hidden',!!cfg.dg);showUsage()}
+$('#savecfg').onclick=()=>{const g=$('#k-gemini').value.trim(),o=$('#k-or').value.trim();
+  cfg={...cfg,gemini:g,gmodels:g===cfg.gemini?cfg.gmodels:{},orkey:o,qmodel:o===cfg.orkey?cfg.qmodel:'',useClaude:$('#k-useclaude').checked,claude:$('#k-claude').value.trim(),model:$('#k-model').value,dg:$('#k-dg').value.trim(),cur:$('#k-cur').value,sync:$('#k-sync').checked};
   saveCfg();fillCfg();$('#testres').innerHTML='<span class="ok">Salvato.</span>'};
 function saveCfg(){try{localStorage.setItem('av:cfg',JSON.stringify(cfg))}catch{}if(user&&fs)fs.collection('users').doc(user.uid).collection('impostazioni').doc('cfg').set({cfg,agg:Date.now()},{merge:true}).catch(()=>{})}
+
+/* ===== uso giornaliero delle IA gratuite ===== */
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+const LIM={gl:500,qw:50,gf:20,cl:null};
+function useGet(){let u={};try{u=JSON.parse(localStorage.getItem('av:uso')||'{}')}catch{}if(u.d!==today())u={d:today(),n:{},out:[]};return u}
+function useSet(u){try{localStorage.setItem('av:uso',JSON.stringify(u))}catch{}showUsage()}
+const useAdd=id=>{const u=useGet();u.n[id]=(u.n[id]||0)+1;useSet(u)};
+const useOut=id=>{const u=useGet();if(!u.out.includes(id))u.out.push(id);useSet(u)};
+const isOut=id=>useGet().out.includes(id);
+function showUsage(){const u=useGet(),el=document.querySelector('#usage');if(!el)return;
+  el.textContent='Oggi: '+PROV.filter(p=>p.id!=='cl'||cfg.useClaude).map(p=>`${p.name} ${u.n[p.id]||0}${LIM[p.id]?'/'+LIM[p.id]:''}${u.out.includes(p.id)?' (esaurito)':''}`).join(' · ')}
 
 /* ===== rete: nativa su Android, fetch altrove ===== */
 const pend={};let nid=0;
@@ -225,12 +246,17 @@ async function dg(path,params={},method='GET'){
   throw new Error('Discogs: troppe richieste, riprova tra un minuto');
 }
 
-/* ===== Claude ===== */
+/* ===== IA: istruzioni comuni ===== */
+const FOTO={front:'fronte copertina',back:'retro copertina',label:'etichetta del disco',matrix:'zona liscia vicino al centro del disco con la matrice incisa (runout)'};
 const PROMPT=k=>`Sei un esperto collezionista di dischi in vinile e conosci a fondo il database Discogs.
-Le immagini sono, in quest'ordine: ${k.map(x=>({front:'fronte copertina',back:'retro copertina',label:'etichetta del disco'})[x]).join(', ')}.
+Le immagini sono, in quest'ordine: ${k.map(x=>FOTO[x]).join(', ')}.
 Leggi con attenzione tutto il testo visibile e ricava i dati per cercare la stampa esatta su Discogs.
 Rispondi SOLO con un oggetto JSON con queste chiavi (stringa vuota se non leggibile, non inventare codici):
-{"artista":"","titolo":"","etichetta":"nome etichetta discografica","catalogo":"numero di catalogo esattamente come stampato","barcode":"solo cifre","anno":"","paese":"paese di stampa in inglese come su Discogs, es. Italy, Germany, UK, US","formato":"LP, 12\\", 7\\", 2xLP…","matrice":"codici di matrice/runout se visibili","indizi":"breve: elementi utili a distinguere la stampa (es. Made in Italy, prezzo in lire, SIAE, logo etichetta)","certezza":"alta|media|bassa"}`;
+{"artista":"","titolo":"","etichetta":"nome etichetta discografica","catalogo":"numero di catalogo esattamente come stampato","barcode":"solo cifre","anno":"","paese":"paese di stampa in inglese come su Discogs, es. Italy, Germany, UK, US","formato":"LP, 12\\", 7\\", 2xLP…","matrice":"codici di matrice/runout incisi, esattamente come li vedi","indizi":"breve: elementi utili a distinguere la stampa (es. Made in Italy, prezzo in lire, SIAE, logo etichetta)","certezza":"alta|media|bassa"}`;
+class QuotaErr extends Error{constructor(m){super(m);this.quota=true}}
+const errMsg=(j,fb)=>(j&&j.error&&(j.error.message||j.error))||fb;
+
+/* ===== Claude (a pagamento, opzionale) ===== */
 async function askClaude(keys){
   if(!cfg.claude)throw new Error('Manca la chiave Claude');
   const content=keys.map(k=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:shots[k].b64}}));
@@ -239,47 +265,95 @@ async function askClaude(keys){
   let j=null;try{j=JSON.parse(r.body)}catch{}
   if(r.status===0)throw new Error('Nessuna connessione');
   if(r.status===401)throw new Error('Chiave Claude non valida');
-  if(r.status>=400)throw new Error((j&&j.error&&j.error.message)||('Claude '+r.status));
+  if(r.status===429)throw new QuotaErr('Claude: troppe richieste');
+  if(r.status>=400)throw new Error(errMsg(j,'Claude '+r.status));
   return (j.content||[]).map(c=>c.text||'').join('');
 }
 
-/* ===== Gemini (piano gratuito) ===== */
+/* ===== Gemini (gratis: Flash-Lite 500/giorno, Flash 20/giorno) ===== */
 const GAPI='https://generativelanguage.googleapis.com/v1beta/';
-async function geminiModels(){
-  const r=await http('GET',GAPI+'models?pageSize=200',{'x-goog-api-key':cfg.gemini});
-  if(r.status===0)throw new Error('Nessuna connessione a Gemini');
-  let j=null;try{j=JSON.parse(r.body)}catch{}
-  if(r.status===400||r.status===403)throw new Error('Chiave Gemini non valida');
-  if(r.status>=400)throw new Error((j&&j.error&&j.error.message)||('Gemini '+r.status));
+let gList=null;
+async function geminiModels(tier){
+  if(!gList){
+    const r=await http('GET',GAPI+'models?pageSize=200',{'x-goog-api-key':cfg.gemini});
+    if(r.status===0)throw new Error('Nessuna connessione a Gemini');
+    let j=null;try{j=JSON.parse(r.body)}catch{}
+    if(r.status===400||r.status===403)throw new Error('Chiave Gemini non valida');
+    if(r.status>=400)throw new Error(errMsg(j,'Gemini '+r.status));
+    gList=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''))
+      .filter(n=>/^gemini-[\d.]+-flash/.test(n)&&!/image|tts|audio|live|thinking|exp|embed|native/.test(n));
+  }
   const ver=n=>parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);
-  return (j.models||[]).map(m=>m.name.replace(/^models\//,'')).filter(n=>/^gemini-[\d.]+-flash/.test(n)&&!/image|tts|audio|live|thinking|exp|embed|native/.test(n)&&(j.models.find(m=>m.name==='models/'+n).supportedGenerationMethods||[]).includes('generateContent'))
-    .sort((a,b)=>(/preview/.test(a)-/preview/.test(b))||(/lite/.test(a)-/lite/.test(b))||(ver(b)-ver(a))||(a.length-b.length));
+  return gList.filter(n=>tier==='lite'?/lite/.test(n):!/lite/.test(n)).sort((a,b)=>(/preview/.test(a)-/preview/.test(b))||(ver(b)-ver(a))||(a.length-b.length));
 }
-async function askGemini(keys,text){
+async function askGemini(keys,tier){
   if(!cfg.gemini)throw new Error('Manca la chiave Gemini');
-  const parts=keys.map(k=>({inline_data:{mime_type:'image/jpeg',data:shots[k].b64}}));parts.push({text});
+  const parts=keys.map(k=>({inline_data:{mime_type:'image/jpeg',data:shots[k].b64}}));parts.push({text:PROMPT(keys)});
   const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.1,responseMimeType:'application/json'}});
-  let list=cfg.gmodel?[cfg.gmodel]:[];if(!list.length)list=(await geminiModels()).slice(0,5);
-  if(!list.length)throw new Error('Nessun modello Gemini disponibile per questa chiave');
+  const known=cfg.gmodels[tier];let list=known?[known]:(await geminiModels(tier)).slice(0,3);
+  if(!list.length)throw new Error('Nessun modello Gemini '+(tier==='lite'?'Flash-Lite':'Flash')+' disponibile');
   let last='';
-  for(const m of list){
+  for(let i=0;i<list.length&&i<4;i++){const m=list[i];
     const r=await http('POST',GAPI+'models/'+m+':generateContent',{'content-type':'application/json','x-goog-api-key':cfg.gemini},body);
     let j=null;try{j=JSON.parse(r.body)}catch{}
     if(r.status===200){const t=((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-      if(cfg.gmodel!==m){cfg.gmodel=m;saveCfg()}return t}
+      if(cfg.gmodels[tier]!==m){cfg.gmodels[tier]=m;saveCfg()}return t}
     if(r.status===0)throw new Error('Nessuna connessione a Gemini');
     if(r.status===400&&/API key/i.test(r.body))throw new Error('Chiave Gemini non valida');
-    last=(j&&j.error&&j.error.message)||('Gemini '+r.status);
-    if(r.status===429&&!/limit: 0/.test(r.body)&&cfg.gmodel===m)throw new Error('Limite gratuito di Gemini raggiunto per ora: riprova tra un minuto (o domani se è il limite giornaliero)');
-    if(cfg.gmodel===m){cfg.gmodel='';list=(await geminiModels()).filter(x=>x!==m).slice(0,4)}
+    last=errMsg(j,'Gemini '+r.status);
+    if(r.status===429&&!/limit: 0/.test(r.body))throw new QuotaErr('Limite gratuito di Gemini '+(tier==='lite'?'Flash-Lite':'Flash')+' raggiunto');
+    if(m===known){delete cfg.gmodels[tier];list=[known,...(await geminiModels(tier)).filter(x=>x!==m).slice(0,3)]}
   }
-  throw new Error(/quota|limit/i.test(last)?'Limite gratuito di Gemini raggiunto: riprova più tardi':last);
+  if(/quota|limit/i.test(last))throw new QuotaErr('Gemini: modello non disponibile nel piano gratuito');
+  throw new Error(last);
 }
-async function askAI(keys){
-  let t;
-  if(cfg.prov==='claude'){t=await askClaude(keys)}else{t=await askGemini(keys,PROMPT(keys))}
-  const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0)throw new Error('Risposta non leggibile');
-  return JSON.parse(t.slice(a,b+1));
+
+/* ===== Qwen tramite OpenRouter (gratis: 50 richieste al giorno) ===== */
+const OR='https://openrouter.ai/api/v1/';
+async function qwenModels(){
+  const r=await http('GET',OR+'models',{});
+  let j=null;try{j=JSON.parse(r.body)}catch{}
+  if(r.status!==200)throw new Error('OpenRouter non raggiungibile');
+  const size=id=>parseFloat((id.match(/(\d+(?:\.\d+)?)b/i)||[])[1]||0);
+  return (j.data||[]).filter(m=>/:free$/.test(m.id)&&((m.architecture&&m.architecture.input_modalities)||[]).includes('image')).map(m=>m.id)
+    .sort((a,b)=>(/qwen/i.test(b)-/qwen/i.test(a))||(/vl/i.test(b)-/vl/i.test(a))||(size(b)-size(a)));
+}
+async function askQwen(keys){
+  if(!cfg.orkey)throw new Error('Manca la chiave OpenRouter');
+  const content=[{type:'text',text:PROMPT(keys)},...keys.map(k=>({type:'image_url',image_url:{url:'data:image/jpeg;base64,'+shots[k].b64}}))];
+  const known=cfg.qmodel;let list=known?[known]:(await qwenModels()).slice(0,2);
+  if(!list.length)throw new Error('Nessun modello gratuito con immagini su OpenRouter');
+  let last='';
+  for(let i=0;i<list.length&&i<2;i++){const m=list[i];
+    const r=await http('POST',OR+'chat/completions',{'content-type':'application/json','authorization':'Bearer '+cfg.orkey,'HTTP-Referer':SITE,'X-Title':'Archivio Vinili'},JSON.stringify({model:m,temperature:0.1,messages:[{role:'user',content}]}));
+    useAdd('qw');
+    let j=null;try{j=JSON.parse(r.body)}catch{}
+    if(r.status===200&&j&&j.choices&&j.choices[0]){if(cfg.qmodel!==m){cfg.qmodel=m;saveCfg()}const c=j.choices[0].message.content;return Array.isArray(c)?c.map(x=>x.text||'').join(''):String(c||'')}
+    if(r.status===0)throw new Error('Nessuna connessione a OpenRouter');
+    if(r.status===401)throw new Error('Chiave OpenRouter non valida');
+    last=String(errMsg(j,'OpenRouter '+r.status));
+    if(r.status===429&&/per.?day|free-models-per-day|daily/i.test(r.body))throw new QuotaErr('Limite gratuito giornaliero di OpenRouter raggiunto');
+    if(m===known){cfg.qmodel='';list=[known,...(await qwenModels()).filter(x=>x!==m).slice(0,1)]}
+  }
+  if(/rate|limit|429/i.test(last))throw new QuotaErr('Qwen occupato in questo momento');
+  throw new Error(last);
+}
+
+/* ===== ordine delle IA ===== */
+const PROV=[
+  {id:'gl',name:'Gemini Flash-Lite',ok:()=>!!cfg.gemini,run:k=>askGemini(k,'lite')},
+  {id:'qw',name:'Qwen',ok:()=>!!cfg.orkey,run:k=>askQwen(k),counts:true},
+  {id:'gf',name:'Gemini Flash',ok:()=>!!cfg.gemini,run:k=>askGemini(k,'flash')},
+  {id:'cl',name:'Claude',ok:()=>!!(cfg.useClaude&&cfg.claude),run:k=>askClaude(k)}];
+const anyAI=(ex=[])=>PROV.some(p=>p.ok()&&!isOut(p.id)&&!ex.includes(p.id));
+function parseAI(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0)throw new Error('Risposta non leggibile');return JSON.parse(t.slice(a,b+1))}
+async function identify(keys,ex=[]){
+  let last=null;
+  for(const p of PROV){if(!p.ok()||isOut(p.id)||ex.includes(p.id))continue;
+    busy(`Leggo le foto con ${p.name}…`);
+    try{const t=await p.run(keys);if(!p.counts)useAdd(p.id);const inf=parseAI(t);inf.lettoDa=p.id==='qw'&&cfg.qmodel?cfg.qmodel.split('/').pop().replace(':free',''):p.name;return{info:inf,id:p.id}}
+    catch(e){if(e.quota)useOut(p.id);last=e;console.warn(p.id,e.message)}}
+  throw last||new Error('Nessuna IA disponibile: aggiungi la chiave Gemini o OpenRouter in Impostazioni');
 }
 
 /* ===== barcode letto sul telefono (gratis) ===== */
@@ -305,7 +379,7 @@ function put(d){if(cloud()){col().doc(String(d.id)).set(clean(d)).catch(e=>conso
 function del(id){if(cloud()){col().doc(String(id)).delete().catch(()=>{});return Promise.resolve()}return tx('readwrite',s=>s.delete(id))}
 
 /* ===== foto ===== */
-const SL=[['front','Fronte','copertina'],['back','Retro','copertina'],['label','Etichetta','lato A']];
+const SL=[['front','Fronte','copertina'],['back','Retro','barcode'],['label','Etichetta','lato A'],['matrix','Matrice','incisa']];
 const shots={};
 $('#slots').innerHTML=SL.map(([k,a,b],i)=>`<label class="slot${i?'':' req'}" id="sl-${k}"><input type="file" accept="image/*" capture="environment" hidden data-k="${k}"><span class="disc"></span><span class="lab">${a}<small>${b}</small></span><button class="x" type="button" data-x="${k}" aria-label="Rimuovi foto">×</button></label>`).join('');
 function resize(file,max,q){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const r=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',q))};im.onerror=()=>ko(new Error('Foto non leggibile'));im.src=u})}
@@ -323,20 +397,34 @@ const busy=t=>status('<span class="spin"></span>'+t);
 let info=null,cands=[],cur=null,editId=null;
 $('#reset').onclick=()=>{SL.forEach(([k])=>clearShot(k));upd();info=null;cands=[];cur=null;editId=null;$('#flow').innerHTML='';status('');$('#mq').value=''};
 
+let used=[];
 $('#go').onclick=async()=>{
-  const keys=SL.map(s=>s[0]).filter(k=>shots[k]);$('#go').disabled=true;$('#flow').innerHTML='';
+  const keys=SL.map(s=>s[0]).filter(k=>shots[k]);$('#go').disabled=true;$('#flow').innerHTML='';used=[];
   try{busy('Cerco il barcode nelle foto…');let bc='';for(const k of ['back','front','label'])if(shots[k]&&!bc)bc=await readBarcode(shots[k].full);
-    if(aiKey()){busy(bc?'Barcode trovato. Leggo anche copertina ed etichetta…':'Leggo copertina ed etichetta…');info=await askAI(keys);if(bc)info.barcode=bc}
-    else if(bc)info={barcode:bc};
-    else{status('Nessun barcode nelle foto. Per riconoscere la copertina aggiungi la chiave Gemini gratuita in Impostazioni, oppure cerca a mano qui sotto.',1);return}
-    info.thumb=(shots.front||shots[keys[0]]).thumb;await search()}
+    if(anyAI()){const r1=await identify(keys);used.push(r1.id);info=r1.info;if(bc)info.barcode=bc;
+      info.thumb=(shots.front||shots[keys[0]]).thumb;await search(true);
+      const weak=!bc&&(info.certezza==='bassa'||!cands.length||cands[0].score<40);
+      if(weak&&anyAI(used)){const prev={info,cands};
+        try{const r2=await identify(keys,used);used.push(r2.id);info={...r2.info,thumb:prev.info.thumb};
+          for(const k of Object.keys(prev.info))if(!info[k])info[k]=prev.info[k];
+          await search(true);
+          if((prev.cands[0]?.score||0)>(cands[0]?.score||0)){info=prev.info;cands=prev.cands}
+          info.lettoDa=used.map(id=>id==='qw'&&cfg.qmodel?cfg.qmodel.split('/').pop().replace(':free',''):PROV.find(p=>p.id===id).name).join(' + ')}
+        catch(e){info=prev.info;cands=prev.cands}}
+      status('');showInfo();return}
+    if(bc){info={barcode:bc,thumb:(shots.front||shots[keys[0]]).thumb};await search();return}
+    status('Nessun barcode nelle foto. Per riconoscere la copertina aggiungi la chiave Gemini o OpenRouter (gratuite) in Impostazioni, oppure cerca a mano qui sotto.',1)}
   catch(e){status('Non riuscito: '+esc(e.message),1)}finally{upd()}};
+async function otherAI(){
+  const keys=SL.map(s=>s[0]).filter(k=>shots[k]);if(!keys.length)return;
+  try{const r=await identify(keys,used);used.push(r.id);const th=info.thumb;info={...r.info,thumb:th};await search()}
+  catch(e){status('Non riuscito: '+esc(e.message),1)}}
 $('#manual').onsubmit=async e=>{e.preventDefault();const q=$('#mq').value.trim();if(!q)return;
   const dig=q.replace(/\D/g,'');info=/^\d{8,14}$/.test(q.replace(/[\s-]/g,''))?{barcode:dig}:{libero:q};info.thumb='';
   try{await search()}catch(err){status('Non riuscito: '+esc(err.message),1)}};
 
 const N=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-async function search(){
+async function search(quiet){
   busy('Cerco su Discogs…');const seen=new Map(),base={type:'release',per_page:'15'};
   const tries=[];
   if(info.barcode)tries.push({barcode:info.barcode,_b:1});
@@ -348,8 +436,18 @@ async function search(){
     try{const j=await dg('/database/search',{...base,...p});for(const r of j.results||[])if(!seen.has(r.id))seen.set(r.id,{...r,_b:!!_b})}catch(e){if(e.status===401)throw new Error('Token Discogs non valido')}
     if(seen.size>=12)break}
   cands=[...seen.values()].map(r=>({...r,score:score(r)})).sort((a,b)=>b.score-a.score).slice(0,12);
-  status('');showInfo();
+  if(mxTokens(info.matrice).length&&cands.length>1){busy('Confronto la matrice con Discogs…');
+    for(const r of cands.slice(0,5)){try{const rel=await relGet(r.id);const m=mxMatch(info.matrice,rel.identifiers||[]);if(m){r.mx=1;r.score+=40}}catch{}}
+    cands.sort((a,b)=>b.score-a.score)}
+  if(!quiet){status('');showInfo()}
 }
+/* matrice: confronto per parole significative */
+const mxTokens=s=>String(s||'').toUpperCase().split(/[^A-Z0-9]+/).filter(t=>t.length>=3);
+function mxMatch(mx,ids){const t=mxTokens(mx);if(!t.length)return false;
+  const hay=ids.filter(x=>/Matrix|Runout/i.test(x.type||x.t)).map(x=>String(x.value??x.v).toUpperCase().replace(/[^A-Z0-9]/g,' ')).join(' | ');
+  if(!hay)return false;const hit=t.filter(w=>hay.includes(w)).length;return hit>=Math.max(2,Math.ceil(t.length/2))||(t.length===1&&hit===1&&t[0].length>=5)}
+const relCache=new Map();
+async function relGet(id){if(relCache.has(id))return relCache.get(id);const r=await dg('/releases/'+id,{curr_abbr:cfg.cur});relCache.set(id,r);return r}
 function score(r){let s=0;
   if(r._b)s+=60;
   if(info.catalogo&&N(r.catno)===N(info.catalogo))s+=50;else if(info.catalogo&&N(r.catno).includes(N(info.catalogo)))s+=25;
@@ -363,19 +461,19 @@ function score(r){let s=0;
 const IF=[['artista','Artista'],['titolo','Titolo'],['etichetta','Etichetta'],['catalogo','N. catalogo'],['barcode','Barcode'],['paese','Paese'],['anno','Anno'],['matrice','Matrice','w']];
 function showInfo(){
   const read=!info.libero;
-  $('#flow').innerHTML=`${read?`<div class="card"><details class="pad"><summary>Dati letti dalle foto${info.certezza?' · certezza '+esc(info.certezza):''}</summary>
+  $('#flow').innerHTML=`${read?`<div class="card"><details class="pad"><summary>Dati letti${info.lettoDa?' da '+esc(info.lettoDa):' dal barcode'}${info.certezza?' · certezza '+esc(info.certezza):''}</summary>
    <div class="fields" style="margin-top:10px">${IF.map(([k,l,w])=>`<label class="f ${w||''}">${l}<input data-i="${k}" value="${esc(info[k])}"></label>`).join('')}</div>
    ${info.indizi?`<p class="hint">${esc(info.indizi)}</p>`:''}
-   <div class="row"><button class="btn ghost" id="again">Cerca di nuovo con questi dati</button></div></details></div>`:''}
+   <div class="row"><button class="btn ghost" id="again">Cerca di nuovo con questi dati</button>${Object.keys(shots).length&&anyAI(used)?'<button class="btn ghost" id="other">Chiedi a un\'altra IA</button>':''}</div></details></div>`:''}
   <div class="card"><div class="pad" style="padding-bottom:6px"><h2 style="font-size:19px">${cands.length?'Quale stampa è la tua?':'Nessuna stampa trovata'}</h2>
    <p class="hint" style="margin-top:4px">${cands.length?'In alto le più probabili. Tocca per vedere matrice e prezzi.':'Correggi i dati letti (soprattutto il numero di catalogo) e cerca di nuovo, oppure prova la ricerca a mano.'}</p></div>
-   <div class="cands">${cands.map((r,i)=>`<button class="cand" data-c="${i}">${https(r.thumb)?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span class="t"><b>${esc(r.title)}</b><span>${esc([r.year,r.country,(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</span>${i===0&&r.score>=50?'<br><span class="badge">Più probabile</span>':''}</span></button>`).join('')}</div></div>`;
+   <div class="cands">${cands.map((r,i)=>`<button class="cand" data-c="${i}">${https(r.thumb)?`<img src="${esc(r.thumb)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span class="t"><b>${esc(r.title)}</b><span>${esc([r.year,r.country,(r.label||[])[0],r.catno].filter(Boolean).join(' · '))}</span>${r.mx?'<br><span class="badge">Matrice corrisponde</span>':i===0&&r.score>=50?'<br><span class="badge">Più probabile</span>':''}</span></button>`).join('')}</div></div>`;
 }
 $('#flow').addEventListener('input',e=>{const k=e.target.dataset.i;if(k)info[k]=e.target.value.trim()});
 
 const CMAP=[['M','Mint (M)'],['NM','Near Mint (NM or M-)'],['VG+','Very Good Plus (VG+)'],['VG','Very Good (VG)'],['G+','Good Plus (G+)'],['G','Good (G)'],['F','Fair (F)'],['P','Poor (P)']];
 async function loadRelease(id){
-  const rel=await dg('/releases/'+id,{curr_abbr:cfg.cur});
+  relCache.delete(id);const rel=await relGet(id);
   let sugg=null;try{sugg=await dg('/marketplace/price_suggestions/'+id)}catch{}
   const prezzi={};let valuta=cfg.cur;
   if(sugg)for(const [c,l] of CMAP)if(sugg[l]&&sugg[l].value!=null){prezzi[c]=Math.round(sugg[l].value*100)/100;valuta=sugg[l].currency||valuta}
@@ -387,9 +485,10 @@ async function loadRelease(id){
 }
 $('#flow').addEventListener('click',async e=>{
   if(e.target.id==='again'){try{await search()}catch(err){status('Non riuscito: '+esc(err.message),1)}return}
+  if(e.target.id==='other'){e.target.disabled=true;await otherAI();return}
   const c=e.target.closest('.cand');if(!c)return;const r=cands[+c.dataset.c];
   try{busy('Carico matrice e prezzi…');const d=await loadRelease(r.id);status('');
-    cur={...d,cond:'VG+',cond_cop:'VG+',pagato:'',note:'',thumb:info.thumb||'',created:Date.now()};editId=null;showDetail()}
+    cur={...d,cond:'VG+',cond_cop:'VG+',pagato:'',note:'',thumb:info.thumb||'',matrice_foto:info.matrice||'',created:Date.now()};editId=null;showDetail()}
   catch(err){status('Non riuscito: '+esc(err.message),1)}});
 
 const valueOf=d=>d.prezzi&&d.prezzi[d.cond]!=null?d.prezzi[d.cond]:(d.min_vendita??null);
@@ -402,7 +501,7 @@ function showDetail(target='#flow'){
   <div class="pad">
    ${hasP?`<table>${CMAP.filter(([c])=>d.prezzi[c]!=null).map(([c,l])=>`<tr class="${c===d.cond?'on':''}"><td>${esc(l)}</td><td class="n">${money(d.prezzi[c],d.valuta)}</td></tr>`).join('')}${d.min_vendita!=null?`<tr><td>Più basso in vendita ora</td><td class="n">${money(d.min_vendita,cfg.cur)}</td></tr>`:''}</table>`
      :`<p class="hint" style="margin-top:0">Discogs non ha dato prezzi per condizione: di solito serve aver compilato le Impostazioni venditore sul sito Discogs.</p>`}
-   ${d.identificativi&&d.identificativi.length?`<details style="margin-top:12px"><summary>Matrice e codici: confrontali col tuo disco</summary><table>${d.identificativi.map(x=>`<tr><td>${esc(x.t)}${x.d?' · '+esc(x.d):''}<div class="mx">${esc(x.v)}</div></td></tr>`).join('')}</table></details>`:''}
+   ${d.identificativi&&d.identificativi.length?`<details style="margin-top:12px"><summary>Matrice e codici: confrontali col tuo disco${d.matrice_foto&&mxMatch(d.matrice_foto,d.identificativi)?' · <span class="ok">corrisponde alla tua foto</span>':''}</summary>${d.matrice_foto?`<p class="hint">Letta dalla tua foto: <span class="mx">${esc(d.matrice_foto)}</span></p>`:''}<table>${d.identificativi.map(x=>`<tr><td>${esc(x.t)}${x.d?' · '+esc(x.d):''}<div class="mx">${esc(x.v)}</div>${d.matrice_foto&&/Matrix|Runout/i.test(x.t)&&mxMatch(d.matrice_foto,[x])?'<span class="badge">come la tua foto</span>':''}</td></tr>`).join('')}</table></details>`:''}
    <div class="fields" style="margin-top:14px">
     <label class="f">Condizione disco<select data-d="cond">${CMAP.map(([c])=>`<option${c===d.cond?' selected':''}>${c}</option>`).join('')}</select></label>
     <label class="f">Condizione copertina<select data-d="cond_cop">${CMAP.map(([c])=>`<option${c===d.cond_cop?' selected':''}>${c}</option>`).join('')}</select></label>
@@ -454,12 +553,29 @@ $('#refresh').onclick=async()=>{const b=$('#refresh');b.disabled=true;let n=0,er
   await load();$('#rst').innerHTML=`<div class="status">Valori aggiornati${err?`, ${err} non riusciti`:''}.</div>`;b.disabled=false};
 
 /* ===== impostazioni: prova chiavi ===== */
-$('#test').onclick=async()=>{$('#savecfg').click();const o=$('#testres');o.innerHTML='<span class="spin"></span>Provo…';let a,b;
-  if(cfg.prov==='claude'){if(!cfg.claude)a='<span class="ko">Claude: manca la chiave</span>';else try{const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:5,messages:[{role:'user',content:'ok'}]}));a=r.status===200?'<span class="ok">Claude: funziona</span>':`<span class="ko">Claude: errore ${r.status}</span>`}catch(e){a='<span class="ko">Claude: '+esc(e.message)+'</span>'}}
-  else if(!cfg.gemini)a='<span class="ko">Gemini: manca la chiave (le copertine non saranno riconosciute, il barcode sì)</span>';
-  else try{const ms=await geminiModels();a=ms.length?`<span class="ok">Gemini: funziona (${esc(cfg.gmodel||ms[0])})</span>`:'<span class="ko">Gemini: nessun modello disponibile</span>'}catch(e){a='<span class="ko">Gemini: '+esc(e.message)+'</span>'}
-  try{const j=await dg('/oauth/identity');dgUser=j.username;b=`<span class="ok">Discogs: collegato come ${esc(j.username)}</span>`}catch(e){b='<span class="ko">Discogs: '+esc(e.message)+'</span>'}
-  o.innerHTML=a+'<br>'+b};
+$('#test').onclick=async()=>{$('#savecfg').click();const o=$('#testres');o.innerHTML='<span class="spin"></span>Provo…';const L=[];
+  const ok=t=>`<span class="ok">${esc(t)}</span>`,ko=t=>`<span class="ko">${esc(t)}</span>`;
+  if(!cfg.gemini)L.push(ko('Gemini: manca la chiave'));else try{gList=null;const a=await geminiModels('lite'),b=await geminiModels('flash');L.push(a.length||b.length?ok(`Gemini: funziona (${a[0]||'–'} / ${b[0]||'–'})`):ko('Gemini: nessun modello disponibile'))}catch(e){L.push(ko('Gemini: '+e.message))}
+  if(!cfg.orkey)L.push(ko('Qwen: manca la chiave OpenRouter (facoltativa)'));else try{const r=await http('GET',OR+'key',{authorization:'Bearer '+cfg.orkey});
+    if(r.status===200){const q=await qwenModels();L.push(q.length?ok('Qwen: funziona ('+q[0]+')'):ko('OpenRouter: nessun modello gratuito con immagini'))}else L.push(ko(r.status===401?'OpenRouter: chiave non valida':'OpenRouter: errore '+r.status))}catch(e){L.push(ko('Qwen: '+e.message))}
+  if(cfg.useClaude){if(!cfg.claude)L.push(ko('Claude: manca la chiave'));else try{const r=await http('POST','https://api.anthropic.com/v1/messages',{'content-type':'application/json','x-api-key':cfg.claude,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},JSON.stringify({model:cfg.model,max_tokens:5,messages:[{role:'user',content:'ok'}]}));L.push(r.status===200?ok('Claude: funziona'):ko('Claude: errore '+r.status))}catch(e){L.push(ko('Claude: '+e.message))}}
+  try{const j=await dg('/oauth/identity');dgUser=j.username;L.push(ok('Discogs: collegato come '+j.username))}catch(e){L.push(ko('Discogs: '+e.message))}
+  o.innerHTML=L.join('<br>')};
+
+/* ===== aggiornamenti ===== */
+const vnum=v=>parseFloat(String(v||'0').replace(/[^\d.]/g,''))||0;
+async function checkUpdate(manual){const m=$('#upmsg');if(manual)m.innerHTML='<span class="spin"></span>Controllo…';
+  try{const u=(window.AndroidNet?SITE:'./')+'version.json?t='+Date.now();
+    const r=window.AndroidNet?await http('GET',u,{}):await fetch(u,{cache:'no-store'}).then(async x=>({status:x.status,body:await x.text()}));
+    const v=JSON.parse(r.body);
+    if(vnum(v.version)<=vnum(VERSION)){if(manual)m.innerHTML='<span class="ok">Hai già l’ultima versione (v'+esc(VERSION)+').</span>';return}
+    if(window.AndroidNet){m.innerHTML=`È disponibile la <b>v${esc(v.version)}</b>. <a class="ext" href="${esc(SITE+(v.apk||'ArchivioVinili.apk'))}">Scarica l’APK</a> e installalo sopra: i dati restano.`;if(!manual)$('#needup').classList.remove('hidden');return}
+    try{if(!manual&&sessionStorage.getItem('av:upd')===v.version)return;sessionStorage.setItem('av:upd',v.version)}catch{}
+    m.innerHTML='<span class="spin"></span>Aggiorno alla v'+esc(v.version)+'…';
+    try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)await reg.update();if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch{}
+    setTimeout(()=>location.reload(),600)}
+  catch(e){if(manual)m.innerHTML='<span class="ko">Controllo non riuscito: serve internet.</span>'}}
+$('#upcheck').onclick=()=>checkUpdate(true);
 
 /* ===== backup ===== */
 window.__savecb=m=>{$('#bkmsg').textContent=m};
@@ -521,7 +637,8 @@ function tab(n){for(const k of['scan','coll','set']){$('#v-'+k).classList.toggle
 document.querySelector('.tabs').onclick=e=>{const t=e.target.closest('[data-tab]');if(t)tab(t.dataset.tab)};
 window.__tab=tab;
 (async()=>{try{idb=await openDb();await load();navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){status('Archivio non disponibile su questo dispositivo: '+esc(e.message),1)}
-  initAccount();if(!cfg.dg)tab('set')})();
+  fillCfg();initAccount();if(!cfg.dg)tab('set');
+  try{if(localStorage.getItem('av:upchk')!==today()){localStorage.setItem('av:upchk',today());checkUpdate(false)}}catch{}})();
 }
 </script>
 </body>
